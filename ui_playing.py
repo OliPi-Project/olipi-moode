@@ -3161,15 +3161,25 @@ def interpolate_palette(value, palette):
     return palette[-1][1]
 
 def get_spectrum_geometry(width_spec, num_bars):
-    # layout: keep 1px spacing (pitch - 1)
     if num_bars <= 0:
         return 0, 0, 0, 0, 0
-    total_width = int(width_spec)
-    pitch = total_width // num_bars
-    bar_width = max(1, pitch - 1)
-    margin_left = (core.width - pitch * num_bars) // 2
+    available_width = int(width_spec)
+    # Natural bar width based on available space
+    pitch_limit = available_width // num_bars
+    bar_width = max(1, pitch_limit - 1)
+    # Avoid excessively wide bars on larger displays
+    if core.width > 480:
+        bar_width = min(bar_width, 24)
+    # Proportional spacing (about 10% of bar width)
+    gap = max(1, int(bar_width * 0.10))
+    # Never exceed the available width
+    max_gap = max(0,(available_width - num_bars * bar_width) // (num_bars - 1)) if num_bars > 1 else 0
+    gap = min(gap, max_gap)
+    pitch = bar_width + gap
+    total_width = (num_bars * bar_width + (num_bars - 1) * gap)
+    margin_left = (core.width - total_width) // 2
     x0 = margin_left
-    x1 = margin_left + (num_bars - 1) * pitch + bar_width
+    x1 = margin_left + total_width
     return margin_left, pitch, bar_width, x0, x1
 
 def draw_spectrum(y_top, height, levels, attack=0.85, release=0.70, width_spec=core.width):
@@ -3223,6 +3233,7 @@ def draw_spectrum(y_top, height, levels, attack=0.85, release=0.70, width_spec=c
         draw_spectrum.gradient_image.putdata(gradient_pixels)
 
         draw_spectrum.gradient_image_key = gradient_key
+        draw_spectrum.gradient_crops = {}
 
     gradient_image = draw_spectrum.gradient_image
 
@@ -3259,6 +3270,7 @@ def draw_spectrum(y_top, height, levels, attack=0.85, release=0.70, width_spec=c
 
     # Draw bars directly onto the screen image
     y_top = int(y_top)
+    gradient_crops = draw_spectrum.gradient_crops
 
     for i, v in enumerate(vis):
         bar_h = int(v * height)
@@ -3269,10 +3281,13 @@ def draw_spectrum(y_top, height, levels, attack=0.85, release=0.70, width_spec=c
         x0 = margin_left + i * pitch
         y_start = height - bar_h
 
-        # Extract only the visible part of the cached gradient.
-        bar = gradient_image.crop(
-            (0, y_start, bar_width, height)
-        )
+        bar = gradient_crops.get(bar_h)
+
+        if bar is None:
+            bar = gradient_image.crop(
+                (0, y_start, bar_width, height)
+            )
+            gradient_crops[bar_h] = bar
 
         core.image.paste(
             bar,
@@ -3281,7 +3296,11 @@ def draw_spectrum(y_top, height, levels, attack=0.85, release=0.70, width_spec=c
 
 METER_DB_MIN = -42.0 if peak_correct else -72.0
 METER_DB_GAMMA = 1.0
-METER_DB_STEPS = (3, 6, 8, 10, 12, 18)
+METER_DB_STEPS = (6, 8, 10, 12, 18)
+METER_SMOOTHING = {
+    "peak": (0.80, 0.80),  # attack, release
+    "vu":   (0.80, 0.80),
+}
 marker_color = tuple(int(c * 0.65) for c in core.COLOR_ARTIST) if core.display_format != "MONO" else core.COLOR_ARTIST
 
 def get_meter_db_marks(length_px, font, min_label_gap=4, label_axis="x", start_padding=0,):
@@ -3328,15 +3347,13 @@ def level_to_vis(value):
     ratio = max(0.0, min(1.0, (db - METER_DB_MIN) / (0.0 - METER_DB_MIN)))
     return ratio ** METER_DB_GAMMA
 
-def get_vis(s, kind, channel, value, attack=0.80, release=0.80):
+def get_vis(s, kind, channel, value):
     key = f"{kind}_{channel}_vis"
     previous = s.get(key, 0.0)
     target = level_to_vis(value)
-    if kind == "peak":
-        factor = attack if target >= previous else release
-        current = previous * (1.0 - factor) + target * factor
-    else:
-        current = target
+    attack, release = METER_SMOOTHING.get(kind, (1.0, 1.0))
+    factor = attack if target >= previous else release
+    current = previous + (target - previous) * factor
     s[key] = current
     return current
 
@@ -3385,25 +3402,76 @@ def update_peak_hold(s, channel, vis, now, peak_hold_time=0.5):
         s[key] = max(0.0, s.get(key, 0.0) * 0.96)
     return s.get(key, 0.0)
 
-def draw_meters_horizontal(y_top, bar_h, x0, x1, peak_info, mode="peak", layout="horizontal_inline", row_gap=2, scale_extra_h=0):
+
+def draw_meters_horizontal(
+    y_top, bar_h, x0, x1, peak_info,
+    mode="peak", layout="horizontal_inline",
+    row_gap=2, scale_extra_h=0
+):
     if not hasattr(draw_meters_horizontal, "state"):
         draw_meters_horizontal.state = {}
     s = draw_meters_horizontal.state
 
     values = {
-        "peak": {
-            "left": max(0.0, peak_info.get("left_peak", 0.0)),
-            "right": max(0.0, peak_info.get("right_peak", 0.0)),
-        },
-        "vu": {
-            "left": max(0.0, peak_info.get("left_vu", 0.0)),
-            "right": max(0.0, peak_info.get("right_vu", 0.0)),
-        },
+        kind: {
+            ch: max(0.0, peak_info.get(f"{ch}_{kind}", 0.0))
+            for ch in ("left", "right")
+        }
+        for kind in ("peak", "vu")
     }
-
     modes = ("peak", "vu") if mode == "both" else (mode,)
     channels = ("left", "right")
+    width = max(0, x1 - x0)
+    if width <= 0:
+        return
 
+    center_gap = min(4, max(2, width // 20))
+    center = (x0 + x1) // 2
+    use_rgb = core.image.mode == "RGB"
+    palette_key = tuple(PALETTE_SPECTRUM)
+
+    # --- RGB caches ---
+    if use_rgb:
+        if not hasattr(draw_meters_horizontal, "gradient_cache"):
+            draw_meters_horizontal.gradient_cache = {}
+            draw_meters_horizontal.crop_cache = {}
+
+        gradient_cache = draw_meters_horizontal.gradient_cache
+        crop_cache = draw_meters_horizontal.crop_cache
+
+        def get_bar_image(gradient, reverse=False):
+            capacity = len(gradient)
+            key = (capacity, bar_h, palette_key, reverse)
+            image = gradient_cache.get(key)
+            if image is None:
+                colors = gradient[::-1] if reverse else gradient
+                image = core.Image.new("RGB", (capacity, bar_h))
+                image.putdata([
+                    color
+                    for _ in range(bar_h)
+                    for color in colors
+                ])
+                if len(gradient_cache) >= 32:
+                    gradient_cache.clear()
+                gradient_cache[key] = image
+            return image
+
+        def get_bar_crop(bar_image, capacity, filled, reverse):
+            key = (capacity, bar_h, filled, reverse, palette_key)
+            crop = crop_cache.get(key)
+            if crop is None:
+                box = (
+                    (capacity - filled, 0, capacity, bar_h)
+                    if reverse else
+                    (0, 0, filled, bar_h)
+                )
+                crop = bar_image.crop(box)
+                if len(crop_cache) >= 512:
+                    crop_cache.clear()
+                crop_cache[key] = crop
+            return crop
+
+    # --- Bar drawing ---
     def draw_bar(y, start, capacity, filled, gradient, direction, over=False):
         if capacity <= 0 or filled <= 0:
             return
@@ -3414,98 +3482,44 @@ def draw_meters_horizontal(y_top, bar_h, x0, x1, peak_info, mode="peak", layout=
         )
 
         if use_rgb:
-            bar_image = get_bar_image(
-                gradient,
-                reverse=(direction == -1)
-            )
-
-            if direction == 1:
-                crop = bar_image.crop(
-                    (0, 0, filled, bar_h)
-                )
-                dest_x = start
-            else:
-                crop = bar_image.crop(
-                    (capacity - filled, 0, capacity, bar_h)
-                )
-                dest_x = start - filled + 1
-
+            reverse = direction == -1
+            bar_image = get_bar_image(gradient, reverse)
+            crop = get_bar_crop(bar_image, capacity, filled, reverse)
+            dest_x = start if direction == 1 else start - filled + 1
             core.image.paste(crop, (dest_x, y))
 
-            # Dépassement rouge
             if over:
                 if direction == 1:
-                    red_x0 = start + over_start
-                    red_x1 = start + filled - 1
+                    red_x0, red_x1 = start + over_start, start + filled - 1
                 else:
-                    red_x0 = start - filled + 1
-                    red_x1 = start - over_start
+                    red_x0, red_x1 = start - filled + 1, start - over_start
 
                 if red_x1 >= red_x0:
                     core.draw.rectangle(
                         (red_x0, y, red_x1, y + bar_h - 1),
                         fill=(255, 0, 0)
                     )
-
         else:
-            # MONO : conserver le dessin historique
             for i in range(filled):
                 color = get_bar_color(i, gradient, over, over_start)
                 x = start + direction * i
-
-                core.draw.line(
-                    (x, y, x, y + bar_h - 1),
-                    fill=color
-                )
+                core.draw.line((x, y, x, y + bar_h - 1), fill=color)
 
     def draw_peak_hold(y, position):
         if x0 <= position < x1:
-            core.draw.line((position, y, position, y + bar_h - 1), fill=core.COLOR_ARTIST)
-
-    # Geometry
-    width = max(0, x1 - x0)
-    if width <= 0:
-        return
-    center_gap = min(4, max(2, width // 20))
-    center = (x0 + x1) // 2
-
-    use_rgb = core.image.mode == "RGB"
-
-    if use_rgb:
-        if not hasattr(draw_meters_horizontal, "gradient_cache"):
-            draw_meters_horizontal.gradient_cache = {}
-
-        gradient_cache = draw_meters_horizontal.gradient_cache
-
-    def get_bar_image(gradient, reverse=False):
-        capacity = len(gradient)
-        key = (
-            capacity,
-            bar_h,
-            tuple(PALETTE_SPECTRUM),
-            reverse,
-        )
-        bar_image = gradient_cache.get(key)
-        if bar_image is not None:
-            return bar_image
-        colors = gradient[::-1] if reverse else gradient
-        bar_image = core.Image.new(
-            "RGB",
-            (capacity, bar_h)
-        )
-        bar_image.putdata([
-            color
-            for _ in range(bar_h)
-            for color in colors
-        ])
-        if len(gradient_cache) >= 32:
-            gradient_cache.clear()
-        gradient_cache[key] = bar_image
-        return bar_image
+            core.draw.line(
+                (position, y, position, y + bar_h - 1),
+                fill=core.COLOR_ARTIST
+            )
 
     # --- dBFS scale markers ---
     if scale_extra_h > 0:
-        rows_count = (4 if mode == "both" else 2) if layout == "horizontal_separate" else (2 if mode == "both" else 1)
+        separate = layout == "horizontal_separate"
+        rows_count = (
+            (4 if mode == "both" else 2)
+            if separate else
+            (2 if mode == "both" else 1)
+        )
         bars_height = rows_count * bar_h + max(0, rows_count - 1) * row_gap
         scale_y = y_top + bars_height
         font_key = id(font_meters_label)
@@ -3516,35 +3530,41 @@ def draw_meters_horizontal(y_top, bar_h, x0, x1, peak_info, mode="peak", layout=
 
         def get_cached_bbox(text):
             key = (font_key, text)
-            result = db_cache["bbox"].get(key)
-            if result is None:
-                result = font_meters_label.getbbox(text)
+            bbox = db_cache["bbox"].get(key)
+            if bbox is None:
+                bbox = font_meters_label.getbbox(text)
                 if len(db_cache["bbox"]) > 64:
                     db_cache["bbox"].clear()
-                db_cache["bbox"][key] = result
-            return result
+                db_cache["bbox"][key] = bbox
+            return bbox
 
         max_label_w = font_meters_label.getlength(str(METER_DB_MIN))
 
-        if layout == "horizontal_separate":
+        if separate:
             start_padding = round(max_label_w) + 2
             marks_width = width
         else:
             left_width = max(0, center - x0 - center_gap // 2)
             right_width = max(0, x1 - center - (center_gap - center_gap // 2))
             merge_label = f"{int(METER_DB_MIN):+d}"
-            bbox = get_cached_bbox(merge_label)
-            merge_label_w = bbox[2] - bbox[0]
+            merge_label_w = get_cached_bbox(merge_label)[2] - get_cached_bbox(merge_label)[0]
             marker_gap = center_gap + 1
-            merge_margin = 2
-            start_padding = max(0, math.ceil((merge_label_w + 2 * merge_margin - marker_gap) / 2))
+            start_padding = max(
+                0,
+                math.ceil((merge_label_w + 4 - marker_gap) / 2)
+            )
             marks_width = min(left_width, right_width)
 
         marks_key = (marks_width, font_key, start_padding, layout)
         db_marks = db_cache["marks"].get(marks_key)
-
         if db_marks is None:
-            db_marks = get_meter_db_marks(marks_width, font_meters_label, min_label_gap=4, label_axis="x", start_padding=start_padding)
+            db_marks = get_meter_db_marks(
+                marks_width,
+                font_meters_label,
+                min_label_gap=4,
+                label_axis="x",
+                start_padding=start_padding
+            )
             if len(db_cache["marks"]) > 16:
                 db_cache["marks"].clear()
             db_cache["marks"][marks_key] = db_marks
@@ -3561,7 +3581,11 @@ def draw_meters_horizontal(y_top, bar_h, x0, x1, peak_info, mode="peak", layout=
                 label_bottom = max(label_bottom, bars_height + 2 + bbox[3])
 
             layer_height = max(bars_height + scale_extra_h + 1, label_bottom + 1)
-            cache_key = (width, layer_height, bar_h, layout, mode, row_gap, scale_extra_h, center_gap, font_key, tuple(db_marks), tuple(marker_color), tuple(core.COLOR_TRACK_TITLE))
+            cache_key = (
+                width, layer_height, bar_h, layout, mode, row_gap,
+                scale_extra_h, center_gap, font_key, tuple(db_marks),
+                tuple(marker_color), tuple(core.COLOR_TRACK_TITLE)
+            )
             db_layer = db_layer_cache.get(cache_key)
 
             if db_layer is None:
@@ -3574,11 +3598,18 @@ def draw_meters_horizontal(y_top, bar_h, x0, x1, peak_info, mode="peak", layout=
                     bbox = get_cached_bbox(label)
                     label_w = bbox[2] - bbox[0]
 
-                    if layout == "horizontal_separate":
+                    if separate:
                         x = x0 + round(ratio * (width - 1))
                         local_x = x - x0
-                        db_draw.line((local_x, 0, local_x, bars_height + scale_extra_h), fill=marker_color)
-                        db_draw.text((local_x - label_w - 2, bars_height + 2), label, font=font_meters_label, fill=core.COLOR_TRACK_TITLE)
+                        db_draw.line(
+                            (local_x, 0, local_x, bars_height + scale_extra_h),
+                            fill=marker_color
+                        )
+                        db_draw.text(
+                            (local_x - label_w - 2, bars_height + 2),
+                            label, font=font_meters_label,
+                            fill=core.COLOR_TRACK_TITLE
+                        )
                     else:
                         left_start = center - center_gap // 2 - 1
                         right_start = center + (center_gap - center_gap // 2)
@@ -3586,21 +3617,34 @@ def draw_meters_horizontal(y_top, bar_h, x0, x1, peak_info, mode="peak", layout=
                         right_x = right_start + round(ratio * (right_width - 1))
 
                         if left_width > 0:
-                            db_draw.line((left_x - x0, 0, left_x - x0, bars_height + scale_extra_h), fill=marker_color)
+                            db_draw.line(
+                                (left_x - x0, 0, left_x - x0, bars_height + scale_extra_h),
+                                fill=marker_color
+                            )
                         if right_width > 0:
-                            db_draw.line((right_x - x0, 0, right_x - x0, bars_height + scale_extra_h), fill=marker_color)
+                            db_draw.line(
+                                (right_x - x0, 0, right_x - x0, bars_height + scale_extra_h),
+                                fill=marker_color
+                            )
 
                         left_label_x = left_x + 2
                         right_label_x = right_x - label_w - 2
 
                         if left_label_x + label_w > right_label_x:
-                            available_width = right_x - left_x - 4
-                            if available_width >= label_w:
+                            if right_x - left_x - 4 >= label_w:
                                 label_x = (left_x + right_x - label_w) // 2
-                                db_draw.text((label_x - x0, bars_height + 2), label, font=font_meters_label, fill=core.COLOR_TRACK_TITLE)
+                                db_draw.text(
+                                    (label_x - x0, bars_height + 2),
+                                    label, font=font_meters_label,
+                                    fill=core.COLOR_TRACK_TITLE
+                                )
                         else:
-                            db_draw.text((left_label_x - x0, bars_height + 2), label, font=font_meters_label, fill=core.COLOR_TRACK_TITLE)
-                            db_draw.text((right_label_x - x0, bars_height + 2), label, font=font_meters_label, fill=core.COLOR_TRACK_TITLE)
+                            for label_x in (left_label_x, right_label_x):
+                                db_draw.text(
+                                    (label_x - x0, bars_height + 2),
+                                    label, font=font_meters_label,
+                                    fill=core.COLOR_TRACK_TITLE
+                                )
 
                 if len(db_layer_cache) >= 8:
                     db_layer_cache.clear()
@@ -3609,17 +3653,20 @@ def draw_meters_horizontal(y_top, bar_h, x0, x1, peak_info, mode="peak", layout=
             core.image.paste(db_layer, (x0, y_top), db_layer)
 
         else:
-            # MONO : conserver le dessin historique
             for db in db_marks:
                 ratio = meter_db_to_ratio(db)
                 label = f"{int(db):+d}" if db < 0 else " 0"
                 bbox = get_cached_bbox(label)
                 label_w = bbox[2] - bbox[0]
 
-                if layout == "horizontal_separate":
+                if separate:
                     x = x0 + round(ratio * (width - 1))
                     core.draw.line((x, y_top, x, scale_y + scale_extra_h), fill=marker_color)
-                    core.draw.text((x - label_w - 2, scale_y + 2), label, font=font_meters_label, fill=core.COLOR_TRACK_TITLE)
+                    core.draw.text(
+                        (x - label_w - 2, scale_y + 2),
+                        label, font=font_meters_label,
+                        fill=core.COLOR_TRACK_TITLE
+                    )
                 else:
                     left_start = center - center_gap // 2 - 1
                     right_start = center + (center_gap - center_gap // 2)
@@ -3635,531 +3682,242 @@ def draw_meters_horizontal(y_top, bar_h, x0, x1, peak_info, mode="peak", layout=
                     right_label_x = right_x - label_w - 2
 
                     if left_label_x + label_w > right_label_x:
-                        available_width = right_x - left_x - 4
-                        if available_width >= label_w:
+                        if right_x - left_x - 4 >= label_w:
                             label_x = (left_x + right_x - label_w) // 2
-                            core.draw.text((label_x, scale_y + 2), label, font=font_meters_label, fill=core.COLOR_TRACK_TITLE)
+                            core.draw.text(
+                                (label_x, scale_y + 2),
+                                label, font=font_meters_label,
+                                fill=core.COLOR_TRACK_TITLE
+                            )
                     else:
-                        core.draw.text((left_label_x, scale_y + 2), label, font=font_meters_label, fill=core.COLOR_TRACK_TITLE)
-                        core.draw.text((right_label_x, scale_y + 2), label, font=font_meters_label, fill=core.COLOR_TRACK_TITLE)
+                        for label_x in (left_label_x, right_label_x):
+                            core.draw.text(
+                                (label_x, scale_y + 2),
+                                label, font=font_meters_label,
+                                fill=core.COLOR_TRACK_TITLE
+                            )
 
-    # Display order: Peak, then VU
+    # --- Meter bars ---
     now = time.time()
     row = 0
+
     for kind in modes:
-        levels = {}
-        for channel in channels: levels[channel] = get_vis(s, kind, channel, values[kind][channel])
-        if kind == "peak":
-            holds = {channel: update_peak_hold(s, channel, levels[channel], now) for channel in channels}
+        levels = {
+            ch: get_vis(s, kind, ch, values[kind][ch])
+            for ch in channels
+        }
+        holds = (
+            {ch: update_peak_hold(s, ch, levels[ch], now) for ch in channels}
+            if kind == "peak" else {}
+        )
+
         if layout == "horizontal_separate":
             gradient = get_gradient(width)
+
             for channel in channels:
                 y = int(y_top + row * (bar_h + row_gap))
-                # Background
                 if not show_cover:
-                    core.draw.rectangle((x0, y, x1 - 1, y + bar_h - 1), fill=core.COLOR_PROGRESS_BG)
+                    core.draw.rectangle(
+                        (x0, y, x1 - 1, y + bar_h - 1),
+                        fill=core.COLOR_PROGRESS_BG
+                    )
+
                 over = kind == "peak" and values[kind][channel] > 1.0
                 filled = width if over else min(width, int(round(levels[channel] * width)))
-                draw_bar(
-                    y,
-                    x0,
-                    width,
-                    filled,
-                    gradient,
-                    1,
-                    over=over
-                )
+
+                draw_bar(y, x0, width, filled, gradient, 1, over)
+
                 if kind == "peak":
-                    # Peak hold
                     hold_x = x0 + min(width - 1, int(round(holds[channel] * (width - 1))))
                     draw_peak_hold(y, hold_x)
+
                 row += 1
-        else:  # horizontal_inline
+
+        else:
             y = int(y_top + row * (bar_h + row_gap))
-            # Background
+
             if not show_cover:
-                core.draw.rectangle((x0, y, center - center_gap, y + bar_h - 1), fill=core.COLOR_PROGRESS_BG)
-                core.draw.rectangle((center + center_gap, y, x1 - 1, y + bar_h - 1), fill=core.COLOR_PROGRESS_BG)
+                core.draw.rectangle(
+                    (x0, y, center - center_gap, y + bar_h - 1),
+                    fill=core.COLOR_PROGRESS_BG
+                )
+                core.draw.rectangle(
+                    (center + center_gap, y, x1 - 1, y + bar_h - 1),
+                    fill=core.COLOR_PROGRESS_BG
+                )
+
             left_width = max(0, center - x0 - center_gap // 2)
             right_width = max(0, x1 - center - (center_gap - center_gap // 2))
             left_gradient = get_gradient(left_width)
             right_gradient = get_gradient(right_width)
+
             for channel, start, capacity, gradient, direction in (
-                ("left", center - center_gap // 2 - 1,
-                 left_width, left_gradient, -1),
-                ("right", center + (center_gap - center_gap // 2),
-                 right_width, right_gradient, 1),
+                ("left", center - center_gap // 2 - 1, left_width, left_gradient, -1),
+                ("right", center + (center_gap - center_gap // 2), right_width, right_gradient, 1),
             ):
                 over = kind == "peak" and values[kind][channel] > 1.0
-
-                filled = (
-                    capacity
-                    if over
-                    else min(
-                        capacity,
-                        int(round(levels[channel] * capacity))
-                    )
-                )
-
-                draw_bar(
-                    y,
-                    start,
+                filled = capacity if over else min(
                     capacity,
-                    filled,
-                    gradient,
-                    direction,
-                    over=over
+                    int(round(levels[channel] * capacity))
                 )
+
+                draw_bar(y, start, capacity, filled, gradient, direction, over)
 
                 if kind == "peak" and capacity:
                     hold_pos = int(round(holds[channel] * (capacity - 1)))
+                    draw_peak_hold(y, start + direction * hold_pos)
 
-                    draw_peak_hold(
-                        y,
-                        start + direction * hold_pos
-                    )
             row += 1
 
 def draw_meters_vertical(left_x0, left_x1, right_x0, right_x1, y0, y1, vbar_w, vbar_gap, peak_info, mode="peak", scale_extra_w=0):
-    if not hasattr(draw_meters_vertical, "state"):
-        draw_meters_vertical.state = {}
+    if not hasattr(draw_meters_vertical, "state"): draw_meters_vertical.state = {}
+    if not hasattr(draw_meters_vertical, "gradient_cache"): draw_meters_vertical.gradient_cache = {}
+    if not hasattr(draw_meters_vertical, "crop_cache"): draw_meters_vertical.crop_cache = {}
+    if not hasattr(draw_meters_vertical, "db_cache"): draw_meters_vertical.db_cache = {"bbox": {}, "marks": {}}
+    if not hasattr(draw_meters_vertical, "db_layer_cache"): draw_meters_vertical.db_layer_cache = {}
     s = draw_meters_vertical.state
     height = max(0, y1 - y0)
-    if height <= 0:
-        return
-
-    perf_start = time.perf_counter()
+    if height <= 0 or mode not in ("peak", "vu", "both"): return
 
     values = {
-        "peak": {
-            "left": max(0.0, peak_info.get("left_peak", 0.0)),
-            "right": max(0.0, peak_info.get("right_peak", 0.0)),
-        },
-        "vu": {
-            "left": max(0.0, peak_info.get("left_vu", 0.0)),
-            "right": max(0.0, peak_info.get("right_vu", 0.0)),
-        },
+        "peak": {"left": max(0.0, peak_info.get("left_peak", 0.0)), "right": max(0.0, peak_info.get("right_peak", 0.0))},
+        "vu": {"left": max(0.0, peak_info.get("left_vu", 0.0)), "right": max(0.0, peak_info.get("right_vu", 0.0))}
     }
-
     modes = ("peak", "vu") if mode == "both" else (mode,)
-    if mode not in ("peak", "vu", "both"):
-        return
-    # Single mode: double width compared to both mode
     bar_w = vbar_w if mode == "both" else vbar_w * 2
     gradient = get_gradient(height)
-
     use_rgb = core.image.mode == "RGB"
-
-    if use_rgb:
-        if not hasattr(draw_meters_vertical, "gradient_cache"):
-            draw_meters_vertical.gradient_cache = {}
-
-        gradient_cache = draw_meters_vertical.gradient_cache
-
-    perf_setup = time.perf_counter() - perf_start
-    perf_db = 0.0
-    perf_db_bbox = 0.0
-    perf_db_marks = 0.0
-    perf_db_draw = 0.0
-    perf_db_cache = 0.0
-    perf_db_build = 0.0
-    perf_db_paste = 0.0
-    perf_bars = 0.0
-    perf_bar_calc = 0.0
-    perf_bar_draw = 0.0
-
-    def get_bar_image(bar_width):
-        key = (bar_width, height, tuple(PALETTE_SPECTRUM))
-
-        bar_image = gradient_cache.get(key)
-        if bar_image is not None:
-            return bar_image
-
-        if height <= 1:
-            colors = [PALETTE_SPECTRUM[-1][1]]
-        else:
-            colors = [
-                interpolate_palette(
-                    1.0 - (i / (height - 1)),
-                    PALETTE_SPECTRUM
-                )
-                for i in range(height)
-            ]
-
-        pixels = [
-            color
-            for color in colors
-            for _ in range(bar_width)
-        ]
-
-        bar_image = core.Image.new(
-            "RGB",
-            (bar_width, height)
-        )
-        bar_image.putdata(pixels)
-
-        if len(gradient_cache) >= 16:
-            gradient_cache.clear()
-
-        gradient_cache[key] = bar_image
-        return bar_image
-
-    def draw_bar(x0, x1, kind, level, hold=None, over=False):
-        if x1 <= x0:
-            return
-
-        bar_width = x1 - x0
-        filled = min(height, int(round(level * height)))
-
-        over_start = (
-            max(0, filled - max(1, round(filled * 0.05)))
-            if over else filled
-        )
-
-        if use_rgb:
-            # Fond de la barre
-            if not show_cover or show_cover_alt:
-                core.draw.rectangle(
-                    (x0, y0, x1 - 1, y1 - 1),
-                    fill=core.COLOR_PROGRESS_BG
-                )
-
-            # Partie remplie
-            if filled:
-                bar_image = get_bar_image(bar_width)
-
-                crop = bar_image.crop(
-                    (0, height - filled, bar_width, height)
-                )
-
-                core.image.paste(
-                    crop,
-                    (x0, y0 + height - filled)
-                )
-
-                # Dépassement rouge
-                if over:
-                    core.draw.rectangle(
-                        (
-                            x0,
-                            y0 + height - filled,
-                            x1 - 1,
-                            y0 + height - 1 - over_start
-                        ),
-                        fill=(255, 0, 0)
-                    )
-
-            # Peak Hold
-            if kind == "peak" and hold is not None:
-                hold_pos = min(
-                    height - 1,
-                    int(round(hold * (height - 1)))
-                )
-                hold_y = y0 + height - 1 - hold_pos
-
-                core.draw.line(
-                    (x0, hold_y, x1 - 1, hold_y),
-                    fill=core.COLOR_ARTIST
-                )
-
-        else:
-            # Fallback MONO / autres écrans
-            if not show_cover or show_cover_alt:
-                core.draw.rectangle(
-                    (x0, y0, x1 - 1, y1 - 1),
-                    fill=core.COLOR_PROGRESS_BG
-                )
-
-            for i in range(filled):
-                color = get_bar_color(i, gradient, over, over_start)
-                y = y1 - 1 - i
-
-                core.draw.line(
-                    (x0, y, x1 - 1, y),
-                    fill=color
-                )
-
-            if kind == "peak" and hold is not None:
-                hold_pos = min(
-                    height - 1,
-                    int(round(hold * (height - 1)))
-                )
-                hold_y = y1 - 1 - hold_pos
-
-                core.draw.line(
-                    (x0, hold_y, x1 - 1, hold_y),
-                    fill=core.COLOR_ARTIST
-                )
-
-    now = time.time()
-
-    # Cache des dimensions de texte et des graduations dB
-    if not hasattr(draw_meters_vertical, "db_cache"):
-        draw_meters_vertical.db_cache = {
-            "bbox": {},
-            "marks": {},
-        }
-
+    gradient_cache = draw_meters_vertical.gradient_cache
+    crop_cache = draw_meters_vertical.crop_cache
     db_cache = draw_meters_vertical.db_cache
+    db_layer_cache = draw_meters_vertical.db_layer_cache
+    palette_key = tuple(PALETTE_SPECTRUM)
     font_key = id(font_meters_label)
 
-    if not hasattr(draw_meters_vertical, "db_layer_cache"):
-        draw_meters_vertical.db_layer_cache = {}
+    def get_bar_image(bar_width):
+        key = (bar_width, height, palette_key)
+        image = gradient_cache.get(key)
+        if image is not None: return image
+        colors = [PALETTE_SPECTRUM[-1][1]] if height <= 1 else [interpolate_palette(1.0 - i / (height - 1), PALETTE_SPECTRUM) for i in range(height)]
+        image = core.Image.new("RGB", (bar_width, height))
+        image.putdata([color for color in colors for _ in range(bar_width)])
+        if len(gradient_cache) >= 16: gradient_cache.clear()
+        gradient_cache[key] = image
+        return image
 
-    db_layer_cache = draw_meters_vertical.db_layer_cache
+    def get_bar_crop(bar_width, filled):
+        key = (bar_width, height, filled, palette_key)
+        crop = crop_cache.get(key)
+        crop = get_bar_image(bar_width).crop((0, height - filled, bar_width, height))
+        if len(crop_cache) >= 512: crop_cache.pop(next(iter(crop_cache)))
+        crop_cache[key] = crop
+        return crop
 
     def get_cached_bbox(text):
         key = (font_key, text)
-        result = db_cache["bbox"].get(key)
-        if result is None:
-            result = font_meters_label.getbbox(text)
-            if len(db_cache["bbox"]) > 64:
-                db_cache["bbox"].clear()
-            db_cache["bbox"][key] = result
-        return result
+        bbox = db_cache["bbox"].get(key)
+        if bbox is None:
+            bbox = font_meters_label.getbbox(text)
+            if len(db_cache["bbox"]) > 64: db_cache["bbox"].clear()
+            db_cache["bbox"][key] = bbox
+        return bbox
 
-    for channel, zone_x0, zone_x1 in (("left", left_x0, left_x1), ("right", right_x0, right_x1),):
-        zone_width = zone_x1 - zone_x0
-        if zone_width <= 0:
-            continue
-        # Space reserved for labels, outside the group
-        if scale_extra_w > 0:
-            if channel == "left":
-                group_zone_x0 = zone_x0 + scale_extra_w
-                group_zone_x1 = zone_x1
-            else:
-                group_zone_x0 = zone_x0
-                group_zone_x1 = zone_x1 - scale_extra_w
+    def draw_bar(x0, x1, kind, level, hold=None, over=False):
+        if x1 <= x0: return
+        bar_width = x1 - x0
+        filled = min(height, int(round(level * height)))
+        over_start = max(0, filled - max(1, round(filled * 0.05))) if over else filled
+
+        if use_rgb:
+            if not show_cover or show_cover_alt:
+                core.draw.rectangle((x0, y0, x1 - 1, y1 - 1), fill=core.COLOR_PROGRESS_BG)
+            if filled:
+                crop = get_bar_crop(bar_width, filled)
+                core.image.paste(crop, (x0, y0 + height - filled))
+                if over:
+                    core.draw.rectangle((x0, y0 + height - filled, x1 - 1, y0 + height - 1 - over_start), fill=(255, 0, 0))
+            if kind == "peak" and hold is not None:
+                hold_y = y0 + height - 1 - min(height - 1, int(round(hold * (height - 1))))
+                core.draw.line((x0, hold_y, x1 - 1, hold_y), fill=core.COLOR_ARTIST)
         else:
-            group_zone_x0 = zone_x0
-            group_zone_x1 = zone_x1
+            if not show_cover or show_cover_alt:
+                core.draw.rectangle((x0, y0, x1 - 1, y1 - 1), fill=core.COLOR_PROGRESS_BG)
+            for i in range(filled):
+                color = get_bar_color(i, gradient, over, over_start)
+                y = y1 - 1 - i
+                core.draw.line((x0, y, x1 - 1, y), fill=color)
+            if kind == "peak" and hold is not None:
+                hold_y = y1 - 1 - min(height - 1, int(round(hold * (height - 1))))
+                core.draw.line((x0, hold_y, x1 - 1, hold_y), fill=core.COLOR_ARTIST)
+
+    now = time.time()
+
+    for channel, zone_x0, zone_x1 in (("left", left_x0, left_x1), ("right", right_x0, right_x1)):
+        if zone_x1 <= zone_x0: continue
+        if scale_extra_w > 0:
+            group_zone_x0, group_zone_x1 = (zone_x0 + scale_extra_w, zone_x1) if channel == "left" else (zone_x0, zone_x1 - scale_extra_w)
+        else:
+            group_zone_x0, group_zone_x1 = zone_x0, zone_x1
         group_zone_width = group_zone_x1 - group_zone_x0
-        if group_zone_width <= 0:
-            continue
+        if group_zone_width <= 0: continue
 
         if mode == "both":
             group_width = bar_w * 2 + vbar_gap
             group_x0 = (group_zone_x0 + group_zone_x1 - group_width) // 2
-            if channel == "left":
-                positions = {"peak": group_x0, "vu": group_x0 + bar_w + vbar_gap,}
-            else:
-                positions = {"vu": group_x0, "peak": group_x0 + bar_w + vbar_gap,}
+            positions = {"peak": group_x0, "vu": group_x0 + bar_w + vbar_gap} if channel == "left" else {"vu": group_x0, "peak": group_x0 + bar_w + vbar_gap}
         else:
-            # Single mode: one centered, double-width bar
             group_width = bar_w
-            center_x = (group_zone_x0 + group_zone_x1) // 2
-            start_x = center_x - group_width // 2
-            group_x0 = start_x
-            positions = {mode: start_x}
-
-        if group_width > group_zone_width:
-            continue
-
-        # dBFS Reference Points and Labels
-        t_db = time.perf_counter()
+            group_x0 = (group_zone_x0 + group_zone_x1) // 2 - group_width // 2
+            positions = {mode: group_x0}
+        if group_width > group_zone_width: continue
 
         if scale_extra_w > 0:
-
-            # Dimensions du texte (mémorisées)
-            t = time.perf_counter()
-
             bbox = get_cached_bbox(str(METER_DB_MIN))
             label_h = bbox[3] - bbox[1]
-
-            perf_db_bbox += time.perf_counter() - t
-
-            # Graduations (mémorisées)
-            t = time.perf_counter()
-
             marks_key = (height, font_key, label_h)
-
             db_marks = db_cache["marks"].get(marks_key)
-
             if db_marks is None:
-                db_marks = get_meter_db_marks(
-                    height,
-                    font_meters_label,
-                    min_label_gap=8,
-                    label_axis="y",
-                    start_padding=label_h + 4,
-                )
-
-                if len(db_cache["marks"]) > 16:
-                    db_cache["marks"].clear()
-
+                db_marks = get_meter_db_marks(height, font_meters_label, min_label_gap=8, label_axis="y", start_padding=label_h + 4)
+                if len(db_cache["marks"]) > 16: db_cache["marks"].clear()
                 db_cache["marks"][marks_key] = db_marks
 
-            perf_db_marks += time.perf_counter() - t
-
-            label_width = scale_extra_w - 2 - 2
-
-            # Géométrie de la zone des graduations
+            label_width = scale_extra_w - 4
             if channel == "left":
-                marker_x0 = group_x0 - scale_extra_w
-                marker_x1 = group_x0 + group_width - 1
+                marker_x0, marker_x1 = group_x0 - scale_extra_w, group_x0 + group_width - 1
                 label_x = marker_x0
             else:
-                marker_x0 = group_x0
-                marker_x1 = group_x0 + group_width + scale_extra_w - 1
+                marker_x0, marker_x1 = group_x0, group_x0 + group_width + scale_extra_w - 1
                 label_x = marker_x1 - label_width + 1
-
             marker_width = marker_x1 - marker_x0 + 1
             label_offset = label_x - marker_x0
-
-            # Clé du cache : géométrie, police, couleurs et graduations
-            cache_key = (
-                height,
-                marker_width,
-                label_offset,
-                channel,
-                font_key,
-                tuple(db_marks),
-                tuple(core.COLOR_TRACK_TITLE),
-                tuple(marker_color),
-            )
-
-            t_cache = time.perf_counter()
+            cache_key = (height, marker_width, label_offset, channel, font_key, tuple(db_marks), tuple(core.COLOR_TRACK_TITLE), tuple(marker_color))
             db_layer = db_layer_cache.get(cache_key)
-            perf_db_cache += time.perf_counter() - t_cache
 
-            # Création du calque uniquement si nécessaire
             if db_layer is None:
-
-                t_build = time.perf_counter()
-
-                db_layer = core.Image.new(
-                    "RGBA",
-                    (marker_width, height),
-                    (0, 0, 0, 0)
-                )
-
-
+                db_layer = core.Image.new("RGBA", (marker_width, height), (0, 0, 0, 0))
                 db_draw = core.screen.ImageDraw.Draw(db_layer)
-
                 for db in db_marks:
                     ratio = meter_db_to_ratio(db)
-                    y = y1 - 1 - int(round(ratio * (height - 1)))
-                    local_y = y - y0
-
+                    local_y = y1 - 1 - int(round(ratio * (height - 1))) - y0
                     label = f"{int(db):+d}" if db < 0 else f" {int(db)}"
-
                     bbox = get_cached_bbox(label)
                     text_w = bbox[2] - bbox[0]
-
                     text_x = label_offset + (label_width - text_w) // 2
-                    text_y = local_y + 2
-
-                    db_draw.line(
-                        (0, local_y, marker_width - 1, local_y),
-                        fill=marker_color
-                    )
-
-                    db_draw.text(
-                        (text_x, text_y),
-                        label,
-                        font=font_meters_label,
-                        fill=core.COLOR_TRACK_TITLE
-                    )
-
-                if len(db_layer_cache) >= 8:
-                    db_layer_cache.clear()
-
+                    db_draw.line((0, local_y, marker_width - 1, local_y), fill=marker_color)
+                    db_draw.text((text_x, local_y + 2), label, font=font_meters_label, fill=core.COLOR_TRACK_TITLE)
+                if len(db_layer_cache) >= 8: db_layer_cache.clear()
                 db_layer_cache[cache_key] = db_layer
 
-                perf_db_build += time.perf_counter() - t_build
-
-            t_paste_db = time.perf_counter()
-
-            core.image.paste(
-                db_layer,
-                (marker_x0, y0),
-                db_layer
-            )
-
-            perf_db_paste += time.perf_counter() - t_paste_db
-
-        perf_db += time.perf_counter() - t_db
-
-        t_bars = time.perf_counter()
+            core.image.paste(db_layer, (marker_x0, y0), db_layer)
 
         for kind in modes:
-            t_calc = time.perf_counter()
-
-            x0 = positions[kind]
-            x1 = x0 + bar_w
-
-            # Keep the bar inside its zone
-            x0 = max(group_zone_x0, x0)
-            x1 = min(group_zone_x1, x1)
-
+            x0 = max(group_zone_x0, positions[kind])
+            x1 = min(group_zone_x1, positions[kind] + bar_w)
             value = values[kind][channel]
             level = get_vis(s, kind, channel, value)
             hold = update_peak_hold(s, channel, level, now) if kind == "peak" else None
             over = kind == "peak" and value > 1.0
-
-            perf_bar_calc += time.perf_counter() - t_calc
-
-            t_draw = time.perf_counter()
             draw_bar(x0, x1, kind, level, hold, over)
-            perf_bar_draw += time.perf_counter() - t_draw
-
-        perf_bars += time.perf_counter() - t_bars
-
-    perf_total = time.perf_counter() - perf_start
-
-    if not hasattr(draw_meters_vertical, "perf_stats"):
-        draw_meters_vertical.perf_stats = {
-            "count": 0,
-            "setup": 0.0,
-            "db": 0.0,
-            "db_bbox": 0.0,
-            "db_marks": 0.0,
-            "db_draw": 0.0,
-            "db_cache": 0.0,
-            "db_build": 0.0,
-            "db_paste": 0.0,
-            "bars": 0.0,
-            "bar_calc": 0.0,
-            "bar_draw": 0.0,
-            "paste": 0.0,
-            "total": 0.0,
-        }
-
-    p = draw_meters_vertical.perf_stats
-    p["count"] += 1
-    p["setup"] += perf_setup
-    p["db"] += perf_db
-    p["db_bbox"] += perf_db_bbox
-    p["db_marks"] += perf_db_marks
-    p["db_draw"] += perf_db_draw
-    p["db_cache"] += perf_db_cache
-    p["db_build"] += perf_db_build
-    p["db_paste"] += perf_db_paste
-    p["bars"] += perf_bars
-    p["bar_calc"] += perf_bar_calc
-    p["bar_draw"] += perf_bar_draw
-    p["total"] += perf_total
-
-    if p["count"] >= 100:
-        n = p["count"]
-        print(
-            f"[METERS DBG] "
-            f"setup={p['setup']*1000/n:.2f} ms | "
-            f"db={p['db']*1000/n:.2f} ms | "
-            f"db_bbox={p['db_bbox']*1000/n:.2f} ms | "
-            f"db_marks={p['db_marks']*1000/n:.2f} ms | "
-            f"db_draw={p['db_draw']*1000/n:.2f} ms | "
-            f"db_cache={p['db_cache']*1000/n:.3f} ms | "
-            f"db_build={p['db_build']*1000/n:.3f} ms | "
-            f"db_paste={p['db_paste']*1000/n:.3f} ms | "
-            f"bars={p['bars']*1000/n:.2f} ms | "
-            f"bar_calc={p['bar_calc']*1000/n:.2f} ms | "
-            f"bar_draw={p['bar_draw']*1000/n:.2f} ms | "
-            f"total={p['total']*1000/n:.2f} ms"
-        )
-
-        for key in p:
-            p[key] = 0 if key == "count" else 0.0
 
 _np_perf_count = 0
 _np_perf_total = 0.0
@@ -4252,9 +4010,12 @@ def draw_nowplaying():
     elif core.SCREEN_TYPE == "ST7789V" and core.height == 170:
         spacing = 4 if show_spectrum or show_peak or show_cover_alt else 8
         top_bar_h = icon_width + 5 if show_spectrum or show_peak else icon_width + 12
-    else:
+    elif core.height <= 320:
         spacing = 4 if show_cover_alt else 8 if show_spectrum or show_peak else 20
         top_bar_h = icon_width + 10 if show_spectrum or show_peak or show_cover_alt else icon_width + 22
+    else:
+        spacing = 12 if show_spectrum or show_peak or show_cover_alt else 20
+        top_bar_h = icon_width + 16 if show_spectrum or show_peak else icon_width + 28
 
     if not show_icons:
         top_bar_h = spacing if core.height > 64 else 0
@@ -4305,14 +4066,15 @@ def draw_nowplaying():
         icon5 = icons["consume_on"] if consume == "1" else icons["empty"]
         icon6 = icons["favorite"] if global_state.get("favorite") else icons["empty"]
         icon7 = icons["bluetooth"] if global_state.get("audioout") == "Bluetooth" else icons["empty"]
-        spacing_icon = 2
-        draw_icon_with_mask(icon1, (0, 0), background=text_mask_bg)
+        spacing_icon = 2 if core.width <= 480 else 8
+        padding_icon = 0 if core.height <= 320 else 8
+        draw_icon_with_mask(icon1, (padding_icon, padding_icon), background=text_mask_bg)
         if not is_renderer_active():
-            draw_icon_with_mask(icon2, (1 * (icon_width + spacing_icon), 0), background=text_mask_bg)
-            draw_icon_with_mask(icon3, (2 * (icon_width + spacing_icon), 0), background=text_mask_bg)
-            draw_icon_with_mask(icon4, (3 * (icon_width + spacing_icon), 0), background=text_mask_bg)
-            draw_icon_with_mask(icon5, (4 * (icon_width + spacing_icon), 0), background=text_mask_bg)
-            draw_icon_with_mask(icon6, (5 * (icon_width + spacing_icon), 0), background=text_mask_bg)
+            draw_icon_with_mask(icon2, (1 * (icon_width + spacing_icon) + padding_icon, padding_icon), background=text_mask_bg)
+            draw_icon_with_mask(icon3, (2 * (icon_width + spacing_icon) + padding_icon, padding_icon), background=text_mask_bg)
+            draw_icon_with_mask(icon4, (3 * (icon_width + spacing_icon) + padding_icon, padding_icon), background=text_mask_bg)
+            draw_icon_with_mask(icon5, (4 * (icon_width + spacing_icon) + padding_icon, padding_icon), background=text_mask_bg)
+            draw_icon_with_mask(icon6, (5 * (icon_width + spacing_icon) + padding_icon, padding_icon), background=text_mask_bg)
         icon7_x = core.width - icon_width - padding_x
         draw_icon_with_mask(icon7, (icon7_x, 0), background=text_mask_bg)
     if debug_perf:
@@ -4546,7 +4308,7 @@ def draw_nowplaying():
             pad_meters_v = spacing
 
         # Width vertical meters proportional to screen resolution
-        vbar_w = max(2, min(8, core.width // 36))
+        vbar_w = max(2, min(12, core.width // 40))
         vbar_gap = max(1, min(4, core.width // 80))
 
         # define avaible space for meters
@@ -4576,7 +4338,7 @@ def draw_nowplaying():
         # Reserve horizontal space for vertical meters
         scale_extra_w = 0
         if show_scale_labels and vertical_meters:
-            bbox_scale = font_meters_label.getbbox("-36")
+            bbox_scale = font_meters_label.getbbox("-00")
             scale_label_w = max(1, bbox_scale[2] - bbox_scale[0])
             scale_extra_w = 2 + scale_label_w + 2
 
@@ -4596,6 +4358,10 @@ def draw_nowplaying():
             num_bars = len(levels)
             if show_cover_alt:
                 _, _, _, cover_x0, cover_x1 = get_spectrum_geometry(meters_w, num_bars)
+                spectrum_w = cover_x1 - cover_x0
+            else:
+                _, _, _, spectrum_x0, spectrum_x1 = get_spectrum_geometry(meters_w, num_bars)
+                spectrum_w = spectrum_x1 - spectrum_x0
         elif show_cover_alt or not show_vol_bar:
             cover_x0 = (core.width - int(meters_w)) // 2 + padding_x
             cover_x1 = (core.width + int(meters_w)) // 2 - padding_x
@@ -4648,7 +4414,7 @@ def draw_nowplaying():
                 ) - (padding_mask if text_mask_bg is not None else 0)
 
             available_height = max(0, spectrum_bottom - y_spectrum)
-            target_spectrum_h = int(meters_w * 0.20)
+            target_spectrum_h = int(spectrum_w * 0.20)
             spectrum_h = min(target_spectrum_h, available_height)
             y_spectrum = spectrum_bottom - spectrum_h
 
@@ -4676,6 +4442,11 @@ def draw_nowplaying():
             # Vertical Range of the VU Meters
             vertical_y0 = y_meters_v + pad_meters_v + (padding_mask if text_mask_bg is not None else 0)
             vertical_y1 = y_vol_bar - pad_meters_v - (padding_mask if text_mask_bg is not None else 0)
+
+            available_meter_h = max(0, vertical_y1 - vertical_y0)
+            if core.height > 320:
+                max_meter_h = int(core.height * 0.40)
+                vertical_y0 = vertical_y1 - max_meter_h
 
             if has_spectrum and hasattr(draw_spectrum, "bounds"):
                 spectrum_x0, spectrum_x1 = draw_spectrum.bounds
@@ -4722,7 +4493,7 @@ def draw_nowplaying():
                         (0, 0, 0, 90),
                         radius=2
                     )
-                else:
+                elif vertical_meters and not show_cover_alt:
                     # Width of the bar group
                     if show_peak_vu == "both":
                         group_w = vbar_w * 2 + vbar_gap
