@@ -87,7 +87,8 @@ is_sleeping = False
 blocking_render = False
 previous_blocking_render = False
 
-SCROLL_SPEED_NOWPLAYING = 0.05
+TARGET_FPS = 20
+SCROLL_SPEED_NOWPLAYING = 1.0 / TARGET_FPS
 
 menu_active = False
 menu_options = [
@@ -393,8 +394,10 @@ def draw_mask(box, background, radius=3):
         y0 = max(0, y0)
         x1 = min(core.width, x1)
         y1 = min(core.height, y1)
+
         if x1 <= x0 or y1 <= y0:
             return
+
         if len(background) == 3 or core.display_format == "MONO":
             color = background[:3] if len(background) == 3 else core.COLOR_BG
             core.draw.rounded_rectangle(
@@ -403,6 +406,7 @@ def draw_mask(box, background, radius=3):
                 fill=color
             )
             return
+
         draw_rgba.rounded_rectangle(
             (x0, y0, x1 - 1, y1 - 1),
             radius=radius,
@@ -445,32 +449,41 @@ def draw_text_with_mask(
     if cache_name is not None:
         if not text:
             return
-        # Separate cache for each text location
+
+        # Cache séparé pour chaque emplacement de texte
         text_cache = core.scroll_state.setdefault(
             "nowplaying_text_cache",
             {}
         )
         cache = text_cache.setdefault(cache_name, {})
+
+        # La couleur doit faire partie de la clé :
+        # le texte peut rester identique alors que sa couleur change.
         fill_key = tuple(fill) if isinstance(fill, (tuple, list)) else fill
+
         cache_key = (
             text,
             id(font),
             fill_key,
             core.display_format
         )
-        # Pre-render only if the content or its settings change
+
+        # Pré-rendu uniquement si le contenu ou ses paramètres changent
         if cache.get("key") != cache_key:
             bbox = text_bbox if text_bbox is not None else font.getbbox(text)
 
             width = max(1, bbox[2] - bbox[0])
             height = max(1, bbox[3] - bbox[1])
-            # Anti-aliased grayscale mask for color displays. Binary mask for monochrome displays.
+
+            # Masque antialiasé en niveaux de gris pour les écrans couleur.
+            # Masque binaire pour les écrans monochromes.
             if core.display_format == "MONO":
                 text_mask = core.Image.new("1", (width, height), 0)
                 mask_fill = 1
             else:
                 text_mask = core.Image.new("L", (width, height), 0)
                 mask_fill = 255
+
             text_draw = core.screen.ImageDraw.Draw(text_mask)
             text_draw.text(
                 (-bbox[0], -bbox[1]),
@@ -478,13 +491,17 @@ def draw_text_with_mask(
                 font=font,
                 fill=mask_fill
             )
+
             cache.update({
                 "key": cache_key,
                 "mask": text_mask,
                 "bbox": bbox
             })
+
         bbox = cache["bbox"]
         text_mask = cache["mask"]
+
+        # Le masque de fond reste dynamique.
         if background is not None:
             draw_mask(
                 (
@@ -496,6 +513,9 @@ def draw_text_with_mask(
                 background,
                 radius
             )
+
+        # Le masque de glyphes applique la couleur avec l'antialiasing.
+        # On tient compte du décalage du bbox pour conserver l'alignement.
         core.image.paste(
             fill,
             (
@@ -505,7 +525,8 @@ def draw_text_with_mask(
             text_mask
         )
         return
-    # Behavior without a cache
+
+    # Comportement actuel, sans cache
     if background is not None:
         if text_bbox is None:
             bbox = core.draw.textbbox(position, text, font=font)
@@ -525,7 +546,9 @@ def draw_text_with_mask(
                 position[0] + text_bbox[2] + padding,
                 position[1] + text_bbox[3] + padding
             )
+
         draw_mask(mask_bbox, background, radius)
+
     core.draw.text(position, text, font=font, fill=fill)
 
 spectrum = None
@@ -870,9 +893,16 @@ def clean_metadata(text):
     text = re.sub(r"\s*[.,;:!?]+\s*$", "", text)
     return text.strip(" \t\r\n-–—;,:|,")
 
+def get_cover_max_size():
+    max_dim = max(core.width, core.height)
+    if max_dim <= 480:
+        return (512, 512)
+    else:
+        return (max_dim, max_dim)
+
 def convert_img_for_display(img):
     img = img.copy()
-    img.thumbnail((512, 512), core.Image.LANCZOS)
+    img.thumbnail(get_cover_max_size(), core.Image.LANCZOS)
     if core.display_format != "MONO":
         return img.convert("RGB")
     # --- For tiny OLEDs resize to target_w & crop center height ---
@@ -2827,6 +2857,7 @@ def render_screen():
         if debug_perf:
             t_end = time.perf_counter()
 
+        # Mesures
         if debug_perf:
             if _render_perf_last:
                 _render_perf_period += t0 - _render_perf_last
@@ -3328,7 +3359,7 @@ def get_gradient(length):
             for i in range(length)
         ]
 
-    # Limit the cache size
+    # Limiter la taille du cache
     if len(get_gradient.cache) >= 32:
         get_gradient.cache.clear()
 
@@ -3401,7 +3432,7 @@ def draw_meters_horizontal(y_top, bar_h, x0, x1, peak_info, mode="peak", layout=
 
             core.image.paste(crop, (dest_x, y))
 
-            # Red Line Exceeded
+            # Dépassement rouge
             if over:
                 if direction == 1:
                     red_x0 = start + over_start
@@ -3417,7 +3448,7 @@ def draw_meters_horizontal(y_top, bar_h, x0, x1, peak_info, mode="peak", layout=
                     )
 
         else:
-            # MONO: Preserve the Historical Design
+            # MONO : conserver le dessin historique
             for i in range(filled):
                 color = get_bar_color(i, gradient, over, over_start)
                 x = start + direction * i
@@ -3578,7 +3609,7 @@ def draw_meters_horizontal(y_top, bar_h, x0, x1, peak_info, mode="peak", layout=
             core.image.paste(db_layer, (x0, y_top), db_layer)
 
         else:
-            # MONO: Preserve the Historical Design
+            # MONO : conserver le dessin historique
             for db in db_marks:
                 ratio = meter_db_to_ratio(db)
                 label = f"{int(db):+d}" if db < 0 else " 0"
@@ -3786,14 +3817,14 @@ def draw_meters_vertical(left_x0, left_x1, right_x0, right_x1, y0, y1, vbar_w, v
         )
 
         if use_rgb:
-            # Bg of the bar
+            # Fond de la barre
             if not show_cover or show_cover_alt:
                 core.draw.rectangle(
                     (x0, y0, x1 - 1, y1 - 1),
                     fill=core.COLOR_PROGRESS_BG
                 )
 
-            # Completed section
+            # Partie remplie
             if filled:
                 bar_image = get_bar_image(bar_width)
 
@@ -3806,7 +3837,7 @@ def draw_meters_vertical(left_x0, left_x1, right_x0, right_x1, y0, y1, vbar_w, v
                     (x0, y0 + height - filled)
                 )
 
-                # Red Line Exceeded
+                # Dépassement rouge
                 if over:
                     core.draw.rectangle(
                         (
@@ -3832,7 +3863,7 @@ def draw_meters_vertical(left_x0, left_x1, right_x0, right_x1, y0, y1, vbar_w, v
                 )
 
         else:
-            # MONO Fallback / Other Screens
+            # Fallback MONO / autres écrans
             if not show_cover or show_cover_alt:
                 core.draw.rectangle(
                     (x0, y0, x1 - 1, y1 - 1),
@@ -3862,7 +3893,7 @@ def draw_meters_vertical(left_x0, left_x1, right_x0, right_x1, y0, y1, vbar_w, v
 
     now = time.time()
 
-    # Hide text dimensions and dB scale marks
+    # Cache des dimensions de texte et des graduations dB
     if not hasattr(draw_meters_vertical, "db_cache"):
         draw_meters_vertical.db_cache = {
             "bbox": {},
@@ -3929,7 +3960,7 @@ def draw_meters_vertical(left_x0, left_x1, right_x0, right_x1, y0, y1, vbar_w, v
 
         if scale_extra_w > 0:
 
-            # Text Dimensions (Saved)
+            # Dimensions du texte (mémorisées)
             t = time.perf_counter()
 
             bbox = get_cached_bbox(str(METER_DB_MIN))
@@ -3937,7 +3968,7 @@ def draw_meters_vertical(left_x0, left_x1, right_x0, right_x1, y0, y1, vbar_w, v
 
             perf_db_bbox += time.perf_counter() - t
 
-            # Graduations (stored)
+            # Graduations (mémorisées)
             t = time.perf_counter()
 
             marks_key = (height, font_key, label_h)
@@ -3962,7 +3993,7 @@ def draw_meters_vertical(left_x0, left_x1, right_x0, right_x1, y0, y1, vbar_w, v
 
             label_width = scale_extra_w - 2 - 2
 
-            # Geometry of the Scale Area
+            # Géométrie de la zone des graduations
             if channel == "left":
                 marker_x0 = group_x0 - scale_extra_w
                 marker_x1 = group_x0 + group_width - 1
@@ -3975,7 +4006,7 @@ def draw_meters_vertical(left_x0, left_x1, right_x0, right_x1, y0, y1, vbar_w, v
             marker_width = marker_x1 - marker_x0 + 1
             label_offset = label_x - marker_x0
 
-            # Cache Key: Geometry, Font, Colors, and Graduations
+            # Clé du cache : géométrie, police, couleurs et graduations
             cache_key = (
                 height,
                 marker_width,
@@ -3991,7 +4022,7 @@ def draw_meters_vertical(left_x0, left_x1, right_x0, right_x1, y0, y1, vbar_w, v
             db_layer = db_layer_cache.get(cache_key)
             perf_db_cache += time.perf_counter() - t_cache
 
-            # Create the layer only if necessary
+            # Création du calque uniquement si nécessaire
             if db_layer is None:
 
                 t_build = time.perf_counter()
@@ -4173,14 +4204,15 @@ def draw_nowplaying():
         _np_t = _np_t0
         _np_t_draw = _np_t0
 
-    now = time.time()
+    now = time.monotonic()
+
     scroll_artist = core.scroll_state.setdefault(
         "nowplaying_artist",
-        {"offset": 0, "last_update": time.time(), "phase": "pause_start", "pause_start_time": time.time()}
+        {"offset": 0, "last_update": now, "phase": "pause_start", "pause_start_time": now}
     )
     scroll_title = core.scroll_state.setdefault(
         "nowplaying_title",
-        {"offset": 0, "last_update": time.time(), "phase": "pause_start", "pause_start_time": time.time()}
+        {"offset": 0, "last_update": now, "phase": "pause_start", "pause_start_time": now}
     )
 
     if is_renderer_active() and not is_bt_local_active():
@@ -4335,14 +4367,13 @@ def draw_nowplaying():
                 scroll_state["render"] = img
                 scroll_state["cached_text"] = text
                 # reset offset/phase when text changes
-                scroll_state.setdefault("offset", 0)
-                scroll_state.setdefault("phase", "pause_start")
-                scroll_state.setdefault("pause_start_time", time.time())
-                scroll_state.setdefault("last_update", time.time())
+                scroll_state["offset"] = 0
+                scroll_state["phase"] = "pause_start"
+                scroll_state["pause_start_time"] = now
+                scroll_state["last_update"] = now
 
             render_img = scroll_state["render"]
             display_width = core.width
-            now = time.time()
 
             # If the text is larger than display, do scrolling logic
             if text_width > display_width:
@@ -4357,11 +4388,14 @@ def draw_nowplaying():
                         scroll_state["scroll_start_time"] = now
 
                 elif phase == "scrolling":
-                    elapsed = now - scroll_state["scroll_start_time"]
-                    scroll_state["offset"] = int(elapsed / SCROLL_SPEED_NOWPLAYING)
                     max_offset = text_width - display_width
+
+                    scroll_state["offset"] = min(
+                        scroll_state.get("offset", 0) + 1,
+                        max_offset
+                    )
+
                     if scroll_state["offset"] >= max_offset:
-                        scroll_state["offset"] = max_offset
                         scroll_state["phase"] = "pause_end"
                         scroll_state["pause_start_time"] = now
 
@@ -5834,7 +5868,6 @@ set_custom_hooks(core.t, core.config, core.show_message)
 def main():
     global previous_blocking_render, idle_timer
 
-    TARGET_FPS = 15
     FRAME_PERIOD = 1.0 / TARGET_FPS
     next_frame = time.monotonic()
 
