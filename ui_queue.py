@@ -36,9 +36,9 @@ is_sleeping = False
 blocking_render = False
 previous_blocking_render = False
 
-SCROLL_SPEED_QUEUE = 0.05
-SCROLL_SPEED_TITLE_QUEUE = 0.05
-SCROLL_TITLE_QUEUE_PADDING_END = 20
+SCROLL_SPEED_QUEUE = 1.0 / core.TARGET_FPS
+SCROLL_SPEED_TITLE_QUEUE = 1.0 / core.TARGET_FPS
+SCROLL_TITLE_QUEUE_PADDING_END = 1.0 / core.TARGET_FPS
 
 queue_items = []
 queue_selection = 0
@@ -1426,6 +1426,9 @@ set_custom_hooks(core.t, core.config, core.show_message)
 def main():
     global previous_blocking_render, idle_timer
 
+    FRAME_PERIOD = 1.0 / core.TARGET_FPS
+    next_frame = time.monotonic()
+
     fetch_queue()
     threading.Thread(target=monitor_mpd_status, daemon=True).start()
 
@@ -1442,15 +1445,37 @@ def main():
             # --- wake if message appears ---
             if is_sleeping and ui_busy:
                 wake_screen()
+
             # --- sleep handling ---
             if core.SCREEN_TIMEOUT > 0:
                 if time.time() - idle_timer > core.SCREEN_TIMEOUT:
                     if not is_sleeping and not ui_busy:
                         run_sleep_loop()
+
             # --- render ---
             if screen_on:
                 run_active_loop()
-            time.sleep(0.1 if is_sleeping else 0.05)
+
+            # --- frame pacing ---
+            if is_sleeping:
+                time.sleep(0.1)
+                next_frame = time.monotonic() + FRAME_PERIOD
+            else:
+                next_frame += FRAME_PERIOD
+
+                now = time.monotonic()
+
+                # Skip missed frames instead of accumulating delay
+                if next_frame <= now:
+                    missed = int((now - next_frame) / FRAME_PERIOD) + 1
+                    next_frame += missed * FRAME_PERIOD
+
+                delay = next_frame - now
+                #print(f"Delay = {delay}")
+
+                if delay > 0:
+                    time.sleep(delay)
+
     except KeyboardInterrupt:
         if core.DEBUG:
             print("Closing")
