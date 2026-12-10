@@ -68,7 +68,7 @@ else:
     font_vol_clock = core.get_font("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", core.get_config("nowplaying", "font_size_vol_clock", fallback=10, type=int))
     font_stop_clock = core.get_font("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", core.get_config("nowplaying", "font_stop_clock", fallback=24, type=int))
     font_extra_info = core.get_font("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", core.get_config("nowplaying", "font_size_extra_info", fallback=9, type=int))
-    font_meters_label = core.get_font("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", core.get_config("nowplaying", "font_meters_label", fallback=7, type=int))
+    font_meters_label = core.get_font("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", core.get_config("nowplaying", "font_meters_label", fallback=6, type=int))
 
 core.load_translations(Path(__file__).stem)
 
@@ -87,8 +87,7 @@ is_sleeping = False
 blocking_render = False
 previous_blocking_render = False
 
-TARGET_FPS = 20
-SCROLL_SPEED_NOWPLAYING = 1.0 / TARGET_FPS
+SCROLL_SPEED_NOWPLAYING = 1.0 / core.TARGET_FPS
 
 menu_active = False
 menu_options = [
@@ -3169,9 +3168,9 @@ def get_spectrum_geometry(width_spec, num_bars):
     bar_width = max(1, pitch_limit - 1)
     # Avoid excessively wide bars on larger displays
     if core.width > 480:
-        bar_width = min(bar_width, 24)
-    # Proportional spacing (about 10% of bar width)
-    gap = max(1, int(bar_width * 0.10))
+        bar_width = min(bar_width, 19)
+    # Proportional spacing
+    gap = max(1, int(bar_width * 0.18))
     # Never exceed the available width
     max_gap = max(0,(available_width - num_bars * bar_width) // (num_bars - 1)) if num_bars > 1 else 0
     gap = min(gap, max_gap)
@@ -3182,7 +3181,7 @@ def get_spectrum_geometry(width_spec, num_bars):
     x1 = margin_left + total_width
     return margin_left, pitch, bar_width, x0, x1
 
-def draw_spectrum(y_top, height, levels, attack=0.85, release=0.70, width_spec=core.width):
+def draw_spectrum(y_top, height, levels, attack=0.75, release=0.70, width_spec=core.width):
     palette = PALETTE_SPECTRUM
     num_bars = len(levels)
     if num_bars <= 0:
@@ -4011,11 +4010,11 @@ def draw_nowplaying():
         spacing = 4 if show_spectrum or show_peak or show_cover_alt else 8
         top_bar_h = icon_width + 5 if show_spectrum or show_peak else icon_width + 12
     elif core.height <= 320:
-        spacing = 4 if show_cover_alt else 8 if show_spectrum or show_peak else 20
-        top_bar_h = icon_width + 10 if show_spectrum or show_peak or show_cover_alt else icon_width + 22
+        spacing = 4 if show_cover_alt else 6 if show_spectrum or show_peak else 18
+        top_bar_h = icon_width + 8 if show_spectrum or show_peak or show_cover_alt else icon_width + 20
     else:
         spacing = 12 if show_spectrum or show_peak or show_cover_alt else 20
-        top_bar_h = icon_width + 16 if show_spectrum or show_peak else icon_width + 28
+        top_bar_h = icon_width + 14 if show_spectrum or show_peak else icon_width + 26
 
     if not show_icons:
         top_bar_h = spacing if core.height > 64 else 0
@@ -4308,8 +4307,9 @@ def draw_nowplaying():
             pad_meters_v = spacing
 
         # Width vertical meters proportional to screen resolution
-        vbar_w = max(2, min(12, core.width // 40))
-        vbar_gap = max(1, min(4, core.width // 80))
+        #vbar_w = max(2, min(12, core.width // 40))
+        vbar_w = max(2, min(16, core.width // 50))
+        vbar_gap = max(1, min(4, core.width // 160))
 
         # define avaible space for meters
         if show_vol_bar:
@@ -5639,7 +5639,7 @@ set_custom_hooks(core.t, core.config, core.show_message)
 def main():
     global previous_blocking_render, idle_timer
 
-    FRAME_PERIOD = 1.0 / TARGET_FPS
+    FRAME_PERIOD = 1.0 / core.TARGET_FPS
     next_frame = time.monotonic()
 
     threading.Thread(target=player_status_thread, daemon=True).start()
