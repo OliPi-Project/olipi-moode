@@ -18,8 +18,11 @@ i2c_address =
 type =
 gpio_dc =
 gpio_rst =
+### For HDMI screens | hdmi_mode = "fullscreen" or "overlay":
+hdmi_mode = fullscreen
+#overlay_width = 320
+#overlay_height = 240
 ### Overide default settings:
-#refresh_interval = 0.05
 #rotation = 90
 #display_format = BGR
 #diag = 2.0
