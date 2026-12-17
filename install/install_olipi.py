@@ -1251,7 +1251,7 @@ def check_ram():
             print(SETUP.get("zram_done", {}).get(lang, "ZRAM configured, reboot required."))
             reboot = input(SETUP["reboot_prompt"][lang]).strip().lower()
             if reboot in ["", "o", "y"]:
-                run_command("sudo reboot", log_out=True, show_output=True, check=False)
+                run_command("sudo moodeutl --reboot", log_out=True, show_output=True, check=False)
             else:
                 print(SETUP["reboot_cancelled"][lang])
         else:
@@ -1268,7 +1268,7 @@ def check_ram():
             print(SETUP.get("zram_done", {}).get(lang, "ZRAM installed, reboot required."))
             reboot = input(SETUP["reboot_prompt"][lang]).strip().lower()
             if reboot in ["", "o", "y"]:
-                run_command("sudo reboot", log_out=True, show_output=True, check=False)
+                run_command("sudo moodeutl --reboot", log_out=True, show_output=True, check=False)
             else:
                 print(SETUP["reboot_cancelled"][lang])
         else:
@@ -1528,7 +1528,7 @@ def install_done():
     clean_reex_flag()
     reboot = input(SETUP["reboot_prompt"][lang]).strip().lower()
     if reboot in ["", "o", "y"]:
-        run_command("sudo reboot", log_out=True, show_output=True, check=False)
+        run_command("sudo moodeutl --reboot", log_out=True, show_output=True, check=False)
     else:
         print(SETUP["reboot_cancelled"][lang])
 
@@ -1706,7 +1706,7 @@ def main():
             finalize_log(0)
             reboot = input(SETUP["reboot_prompt"][lang]).strip().lower()
             if reboot in ["", "o", "y"]:
-                run_command("sudo reboot", log_out=True, show_output=True, check=False)
+                run_command("sudo moodeutl --reboot", log_out=True, show_output=True, check=False)
             else:
                 print(SETUP["reboot_cancelled"][lang])
             
@@ -1717,7 +1717,7 @@ def main():
             finalize_log(0)
             reboot = input(SETUP["reboot_prompt"][lang]).strip().lower()
             if reboot in ["", "o", "y"]:
-                run_command("sudo reboot", log_out=True, show_output=True, check=False)
+                run_command("sudo moodeutl --reboot", log_out=True, show_output=True, check=False)
             else:
                 print(SETUP["reboot_cancelled"][lang])
 

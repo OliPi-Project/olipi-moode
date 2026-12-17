@@ -1126,7 +1126,7 @@ def main():
             print(MESSAGES["rebooting"][lang])
             log_line(msg="lirc installed and configured, rebooting", context="main reboot")
             finalize_log(0)
-            run_command("reboot", sudo=True, interactive=False, check=False)
+            run_command("moodeutl --reboot", sudo=True, interactive=False, check=False)
         else:
             print(MESSAGES["reboot_cancelled"][lang])
             log_line(msg="lirc installed and configured, Reboot cancelled.", context="main reboot")
