@@ -991,7 +991,7 @@ def check_spi(core_config, TYPE):
         if fb_active_lines:
             clean_lines = []
             for line in fb_active_lines:
-                # retirer le timestamp initial entre crochets si présent
+                # Remove the initial timestamp in square brackets, if present
                 clean_line = line
                 if line.startswith("["):
                     try:
@@ -1012,6 +1012,7 @@ def check_spi(core_config, TYPE):
 
 def discover_screens_from_olipicore(olipi_core_dir):
     discovered = {}
+    hdmi_resolutions = {}
     try:
         # ensure package is importable from OLIPI_MOODE_DIR
         if str(Path(OLIPI_MOODE_DIR)) not in sys.path:
@@ -1020,6 +1021,7 @@ def discover_screens_from_olipicore(olipi_core_dir):
         try:
             from olipi_core.screens import supported_screens as ss
             base = dict(getattr(ss, "SCREEN_METADATA", {}))
+            hdmi_resolutions = dict(getattr(ss, "HDMI_RESOLUTIONS", {}))
         except Exception as e:
             safe_exit(1, error=f"Screen discovery failed: {e}")
             base = {}
@@ -1027,8 +1029,8 @@ def discover_screens_from_olipicore(olipi_core_dir):
             discovered.setdefault(k, v)
     except Exception as e:
         safe_exit(1, error=f"Screen discovery failed: {e}")
-    log_line(msg=f"Discovered {len(discovered)} supported screens", context="discover_screens")
-    return discovered
+    log_line(msg=f"Discovered {len(discovered)} supported screens and {len(hdmi_resolutions)} HDMI resolutions", context="discover_screens")
+    return discovered, hdmi_resolutions
 
 def configure_screen(olipi_moode_dir, olipi_core_dir):
     os.environ["OLIPI_DIR"] = str(Path(olipi_moode_dir))
@@ -1041,7 +1043,7 @@ def configure_screen(olipi_moode_dir, olipi_core_dir):
         safe_exit(1, error=f"❌ Could not import olipi_core.core_config; screen setup will be skipped. {e}")
         return False
 
-    screens = discover_screens_from_olipicore(olipi_core_dir)
+    screens, hdmi_resolutions = discover_screens_from_olipicore(olipi_core_dir)
     if not screens:
         print(SETUP.get("screen_none_found", {}).get(lang, "No screen modules found."))
         safe_exit(1, error=f"❌ No screen found.")
@@ -1084,8 +1086,9 @@ def configure_screen(olipi_moode_dir, olipi_core_dir):
             continue
 
         selected = keys[idx - 1]
-        meta = screens[selected]
+        meta = dict(screens[selected])
         selected_id = meta["id"]
+
         print(SETUP.get("screen_selected", {}).get(lang, "Selected: {}").format(selected))
         log_line(msg=f"User selected screen {selected} (type={meta.get('type')})", context="configure_screen")
 
@@ -1100,8 +1103,8 @@ def configure_screen(olipi_moode_dir, olipi_core_dir):
             if res == "SKIP":
                 # user asked to skip -> save NONE and return True
                 try:
-                    core_config.save_config("current_screen", "NONE", section="screen", preserve_case=True)
-                    log_line(msg="Saved current_screen = NONE (user skipped during i2c)", context="configure_screen")
+                    #core_config.save_config("current_screen", "NONE", section="screen", preserve_case=True)
+                    log_line(msg="I2c Screen configuration skipped by User)", context="configure_screen")
                 except Exception:
                     pass
                 print(SETUP.get("screen_skipped", {}).get(lang, "⏭ Screen configuration skipped."))
@@ -1109,12 +1112,47 @@ def configure_screen(olipi_moode_dir, olipi_core_dir):
             if res == "CANCEL":
                 safe_exit(130)
             # res == "OK" -> continue
-
         elif meta["type"] in ("spi", "spi2c"):
             res = check_spi(core_config, meta.get("type"))
             if res == "CANCEL":
                 safe_exit(130)
             # res == "OK" -> continue
+        
+        elif meta["type"] == "hdmi":
+            if not hdmi_resolutions:
+                safe_exit(1, error="No HDMI resolutions found.")
+            resolution_keys = list(hdmi_resolutions.keys())
+            while True:
+                print(SETUP.get("hdmi_resolution_list", {}).get(lang, "\nAvailable HDMI UI resolutions:"))
+                for i, resolution in enumerate(resolution_keys, start=1):
+                    info = hdmi_resolutions[resolution]
+                    print(f"  [{i}] {resolution}")
+                print(SETUP.get("hdmi_resolution_default", {}).get(lang, "\n  [0] Default resolution (800x480)"))
+                print(SETUP.get("screen_cancel_option", {}).get(lang, "  [x] Cancel installation"))
+                choice = input(SETUP.get("hdmi_resolution_prompt", {}).get(lang, "\nChoose HDMI UI resolution by number > ")).strip().lower()
+                if not choice:
+                    print(SETUP.get("screen_invalid_choice", {}).get(lang, "Invalid choice. Please enter a number."))
+                    continue
+                if choice in ("x", "q", "cancel"):
+                    print(SETUP.get("interactive_abort", {}).get(lang))
+                    safe_exit(0)
+                if choice in ("0", "d", "default"):
+                    selected_resolution = "800x480"
+                    break
+                try:
+                    idx = int(choice)
+                    if not (1 <= idx <= len(resolution_keys)):
+                        raise ValueError("out of range")
+                    selected_resolution = resolution_keys[idx - 1]
+                    break
+                except Exception:
+                    print(SETUP.get("screen_invalid_choice", {}).get(lang, "Invalid choice. Please enter a valid number."))
+                    continue
+            resolution_info = hdmi_resolutions[selected_resolution]
+            meta["width"] = resolution_info["width"]
+            meta["height"] = resolution_info["height"]
+            print(SETUP.get("hdmi_resolution_selected", {}).get(lang, "Selected HDMI UI resolution: {}").format(selected_resolution))
+            log_line(msg=f"User selected HDMI UI resolution: {selected_resolution}", context="configure_screen")
 
         try:
             core_config.save_config("current_screen", selected_id.upper(), section="screen", preserve_case=True)
@@ -1197,7 +1235,7 @@ def check_ram():
         run_command("sudo systemctl disable zramswap.service", log_out=True, show_output=False, check=False)
         run_command("sudo apt-get update", log_out=True, show_output=False, check=False)
         run_command("sudo apt-get purge -y zram-tools", log_out=True, show_output=True, check=False)
-        run_command("sudo apt-get autoremove -y", log_out=True, show_output=False, check=False)
+        #run_command("sudo apt-get autoremove -y", log_out=True, show_output=False, check=False)
         run_command("sudo systemctl daemon-reload", log_out=True, show_output=False, check=False)
         if Path("/etc/default/zramswap.olipi-bak").exists():
             try:
@@ -1312,7 +1350,7 @@ WorkingDirectory={project}
 User={user}
 Group={user}
 Restart=on-failure
-RestartSec=10
+RestartSec=3
 
 [Install]
 WantedBy=multi-user.target
@@ -1331,7 +1369,7 @@ WorkingDirectory={project}
 User={user}
 Group={user}
 Restart=on-failure
-RestartSec=10
+RestartSec=3
 
 [Install]
 WantedBy=multi-user.target
@@ -1350,7 +1388,7 @@ WorkingDirectory={project}
 User={user}
 Group={user}
 Restart=on-failure
-RestartSec=10
+RestartSec=3
 
 [Install]
 WantedBy=multi-user.target
@@ -1369,7 +1407,7 @@ WorkingDirectory={project}
 User={user}
 Group={user}
 Restart=on-failure
-RestartSec=10
+RestartSec=3
 
 [Install]
 WantedBy=multi-user.target
