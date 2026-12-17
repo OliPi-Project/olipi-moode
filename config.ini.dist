@@ -13,15 +13,16 @@ color_theme = autumn
 current_screen =
 width =
 height =
-i2c_address =
-### For OLED SPI/I2C MONO:
 type =
+### For OLED SPI/I2C MONO:
+i2c_address =
 gpio_dc =
 gpio_rst =
-### For HDMI screens | hdmi_mode = "fullscreen" or "overlay":
-hdmi_mode = fullscreen
-#overlay_width = 320
-#overlay_height = 240
+### hdmi_mode: standalone (black background around OliPi) or terminal (terminal visible behind OliPi).
+hdmi_mode = standalone
+### Separate UI dimensions for HDMI terminal mode. By default, half of the screen resolution is used.
+#terminal_ui_width = 480
+#terminal_ui_height = 320
 ### Overide default settings:
 #rotation = 90
 #display_format = BGR
