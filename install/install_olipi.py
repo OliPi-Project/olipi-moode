@@ -1092,8 +1092,6 @@ def configure_screen(olipi_moode_dir, olipi_core_dir):
         print(SETUP.get("screen_selected", {}).get(lang, "Selected: {}").format(selected))
         log_line(msg=f"User selected screen {selected} (type={meta.get('type')})", context="configure_screen")
 
-        create_backup(CONFIG_TXT)
-
         # If I2C or SPI do their checks; check_i2c may ask to go BACK or SKIP
         if meta["type"] == "i2c":
             res = check_i2c(core_config)
@@ -1122,23 +1120,24 @@ def configure_screen(olipi_moode_dir, olipi_core_dir):
             if not hdmi_resolutions:
                 safe_exit(1, error="No HDMI resolutions found.")
             resolution_keys = list(hdmi_resolutions.keys())
+            back_to_screens = False
             while True:
                 print(SETUP.get("hdmi_resolution_list", {}).get(lang, "\nAvailable HDMI UI resolutions:"))
                 for i, resolution in enumerate(resolution_keys, start=1):
                     info = hdmi_resolutions[resolution]
                     print(f"  [{i}] {resolution}")
-                print(SETUP.get("hdmi_resolution_default", {}).get(lang, "\n  [0] Default resolution (800x480)"))
+                print(SETUP.get("hdmi_back", {}).get(lang, "\n  [0] Back to screens"))
                 print(SETUP.get("screen_cancel_option", {}).get(lang, "  [x] Cancel installation"))
                 choice = input(SETUP.get("hdmi_resolution_prompt", {}).get(lang, "\nChoose HDMI UI resolution by number > ")).strip().lower()
                 if not choice:
                     print(SETUP.get("screen_invalid_choice", {}).get(lang, "Invalid choice. Please enter a number."))
                     continue
-                if choice in ("x", "q", "cancel"):
+                if choice in ("0", "b", "r", "back"):
+                    back_to_screens = True
+                    break
+                if choice in ("x", "q", "c", "cancel"):
                     print(SETUP.get("interactive_abort", {}).get(lang))
                     safe_exit(0)
-                if choice in ("0", "d", "default"):
-                    selected_resolution = "800x480"
-                    break
                 try:
                     idx = int(choice)
                     if not (1 <= idx <= len(resolution_keys)):
@@ -1148,6 +1147,8 @@ def configure_screen(olipi_moode_dir, olipi_core_dir):
                 except Exception:
                     print(SETUP.get("screen_invalid_choice", {}).get(lang, "Invalid choice. Please enter a valid number."))
                     continue
+            if back_to_screens:
+                continue
             resolution_info = hdmi_resolutions[selected_resolution]
             meta["width"] = resolution_info["width"]
             meta["height"] = resolution_info["height"]
@@ -1192,6 +1193,8 @@ def configure_screen(olipi_moode_dir, olipi_core_dir):
 
         # If SPI -> ask pins and save them
         if meta.get("type") == "spi":
+            create_backup(CONFIG_TXT)
+
             print(SETUP.get("screen_spi_info", {}).get(lang, "SPI screen selected — Enter the GPIO pin number (BCM)."))
             dc = input(SETUP.get("screen_dc_prompt", {}).get(lang, "DC pin (data/command) > "))
             rst = input(SETUP.get("screen_reset_prompt", {}).get(lang, "RESET pin > "))
