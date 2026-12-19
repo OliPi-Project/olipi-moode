@@ -4445,7 +4445,7 @@ def draw_nowplaying():
             vertical_y1 = y_vol_bar - pad_meters_v - (padding_mask if text_mask_bg is not None else 0)
 
             available_meter_h = max(0, vertical_y1 - vertical_y0)
-            if core.height > 320:
+            if core.height >= 320:
                 max_meter_h = int(core.height * 0.40)
                 vertical_y0 = vertical_y1 - max_meter_h
 
