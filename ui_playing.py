@@ -3168,7 +3168,7 @@ def get_spectrum_geometry(width_spec, num_bars):
     pitch_limit = available_width // num_bars
     bar_width = max(1, pitch_limit - 1)
     # Avoid excessively wide bars on larger displays
-    if core.width > 480:
+    if core.width >= 480:
         bar_width = min(bar_width, 19)
     # Proportional spacing
     gap = max(1, int(bar_width * 0.18))
