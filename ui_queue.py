@@ -18,6 +18,9 @@ from pathlib import Path
 OLIPIMOODE_DIR = Path(__file__).resolve().parent
 os.environ.setdefault("OLIPI_DIR", str(OLIPIMOODE_DIR))
 
+from hdmi_manager import configure_hdmi, toggle_hdmi_mode
+configure_hdmi("olipi-ui-queue.service")
+
 from olipi_core import core_common as core
 from olipi_core.input_manager import start_inputs, press_data, process_key, set_keyboard_context
 from key_actions import load_shortcuts, handle_audio_keys, handle_custom_key, USED_KEYS, set_hooks as set_custom_hooks
@@ -1420,7 +1423,7 @@ def finish_press(key):
     press_data.pop(key, None)
 
 core.start_message_updater()
-start_inputs(core.config, finish_press, msg_hook=core.show_message)
+start_inputs(core.config, finish_press, msg_hook=core.show_message, hdmi_toggle_callback=lambda: toggle_hdmi_mode("olipi-ui-queue.service"))
 set_custom_hooks(core.t, core.config, core.show_message)
 
 def main():

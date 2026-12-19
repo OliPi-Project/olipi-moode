@@ -17,6 +17,9 @@ from pathlib import Path
 OLIPIMOODE_DIR = Path(__file__).resolve().parent
 os.environ.setdefault("OLIPI_DIR", str(OLIPIMOODE_DIR))
 
+from hdmi_manager import configure_hdmi, toggle_hdmi_mode
+configure_hdmi("olipi-ui-browser.service")
+
 from olipi_core import core_common as core
 from olipi_core.input_manager import start_inputs, press_data, process_key, set_keyboard_context
 from key_actions import load_shortcuts, is_key_reserved, is_key_used, handle_audio_keys, handle_custom_key, USED_KEYS, set_hooks as set_custom_hooks
@@ -2005,7 +2008,7 @@ if os.path.exists(override_path):
             print(f"Error loading artist override: {e}")
 
 core.start_message_updater()
-start_inputs(core.config, finish_press, msg_hook=core.show_message)
+start_inputs(core.config, finish_press, msg_hook=core.show_message, hdmi_toggle_callback=lambda: toggle_hdmi_mode("olipi-ui-browser.service"))
 set_custom_hooks(core.t, core.config, core.show_message)
 
 def main():

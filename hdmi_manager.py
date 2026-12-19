@@ -11,13 +11,25 @@ import threading
 import time
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
-from olipi_core.core_config import get_config
+from olipi_core.core_config import get_config, save_config
 
 MOODE_DB = "/var/local/www/db/moode-sqlite3.db"
 
 POLL_INTERVAL = 2
 SWITCH_UNIT = "olipi-hdmi-switch"
 
+def toggle_hdmi_mode(service_name):
+    if get_config("screen", "current_screen", fallback="", type=str).upper() != "HDMI":
+        return
+    current_mode = get_config("screen", "hdmi_mode", fallback="standalone", type=str).lower()
+    new_mode = ("terminal" if current_mode == "standalone" else "standalone")
+    print(
+        f"[HDMI Manager] Switching HDMI mode: "
+        f"{current_mode} -> {new_mode}",
+        flush=True,
+    )
+    save_config("hdmi_mode", new_mode, section="screen",)
+    subprocess.run(["sudo", "systemctl", "restart", "--no-block", service_name],check=False,)
 
 def _get_moode_settings():
     """Read the display-related settings used by the HDMI manager."""
@@ -556,12 +568,7 @@ def configure_hdmi(service_name=None):
 
     """
 
-    current_screen = get_config(
-        "screen",
-        "current_screen",
-        fallback="SSD1306",
-        type=str,
-    ).upper()
+    current_screen = get_config("screen", "current_screen", fallback="SSD1306", type=str,).upper()
 
     if current_screen != "HDMI":
         return

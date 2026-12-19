@@ -25,12 +25,12 @@ from pathlib import Path
 from urllib.parse import urlparse
 from mpd import MPDClient
 
-debug_perf = False
+debug_perf = True
 
 OLIPIMOODE_DIR = Path(__file__).resolve().parent
 os.environ.setdefault("OLIPI_DIR", str(OLIPIMOODE_DIR))
 
-from hdmi_manager import configure_hdmi
+from hdmi_manager import configure_hdmi, toggle_hdmi_mode
 configure_hdmi("olipi-ui-playing.service")
 
 from olipi_core import core_common as core
@@ -5634,7 +5634,7 @@ def finish_press(key):
 
 core.start_message_updater()
 
-start_inputs(core.config, finish_press, msg_hook=core.show_message)
+start_inputs(core.config, finish_press, msg_hook=core.show_message, hdmi_toggle_callback=lambda: toggle_hdmi_mode("olipi-ui-playing.service"))
 set_custom_hooks(core.t, core.config, core.show_message)
 
 def main():
