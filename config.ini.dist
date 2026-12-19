@@ -26,8 +26,8 @@ hdmi_mode = standalone
 ### Overide default settings:
 #rotation = 90
 #display_format = BGR
-#diag = 2.0
 #invert = True
+#font_scale = 1.0
 
 [nowplaying]
 show_icons = True

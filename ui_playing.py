@@ -57,7 +57,7 @@ show_scale_labels = core.get_config("nowplaying", "show_scale_labels", fallback=
 peak_correct = core.get_config("spectrum","peak_soft_correct", fallback=False, type=bool)
 
 # --- Fonts ui_playing ---
-if core.height < 64 and core.diag_inch >= 2.0:
+if core.height < 64:
     if show_one_line:
         font_artist = core.get_font("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", core.get_config("nowplaying", "font_size_artist", fallback=14, type=int))
     else:
@@ -343,18 +343,16 @@ def _tint_icon(img, color):
 
 def _resize_icon(img, base_size=16):
     """
-    Resize icon depending on screen PPI.
-    - Keep base_size if PPI <= 150
-    - Scale progressively above
+    Resize icon according to screen and user font scaling.
     """
     if img is None:
         return None
     if core.height <= 64:
         return img.resize((15, 15), core.Image.Resampling.LANCZOS)
-    if core.ppi <= 150:
+    scale = core.default_font_scale
+    if scale == 1.0:
         return img
-    scale = min(core.ppi / core.BASE_PPI, 1.6)
-    size = int(base_size * scale)
+    size = max(1, round(base_size * scale))
     return img.resize((size, size), core.Image.Resampling.LANCZOS)
 
 def load_icons_from_theme():
