@@ -25,7 +25,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 from mpd import MPDClient
 
-debug_perf = True
+debug_perf = False
 
 OLIPIMOODE_DIR = Path(__file__).resolve().parent
 os.environ.setdefault("OLIPI_DIR", str(OLIPIMOODE_DIR))
