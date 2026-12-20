@@ -450,15 +450,15 @@ def draw_text_with_mask(
         if not text:
             return
 
-        # Cache séparé pour chaque emplacement de texte
+        # Separate cache for each text location
         text_cache = core.scroll_state.setdefault(
             "nowplaying_text_cache",
             {}
         )
         cache = text_cache.setdefault(cache_name, {})
 
-        # La couleur doit faire partie de la clé :
-        # le texte peut rester identique alors que sa couleur change.
+        # Color must be part of the key:
+        # The text can remain the same while its color changes.
         fill_key = tuple(fill) if isinstance(fill, (tuple, list)) else fill
 
         cache_key = (
@@ -468,15 +468,15 @@ def draw_text_with_mask(
             core.display_format
         )
 
-        # Pré-rendu uniquement si le contenu ou ses paramètres changent
+        # Pre-render only if the content or its settings change
         if cache.get("key") != cache_key:
             bbox = text_bbox if text_bbox is not None else font.getbbox(text)
 
             width = max(1, bbox[2] - bbox[0])
             height = max(1, bbox[3] - bbox[1])
 
-            # Masque antialiasé en niveaux de gris pour les écrans couleur.
-            # Masque binaire pour les écrans monochromes.
+            # Anti-aliased grayscale mask for color displays.
+            # Binary mask for monochrome screens.
             if core.display_format == "MONO":
                 text_mask = core.Image.new("1", (width, height), 0)
                 mask_fill = 1
@@ -501,7 +501,7 @@ def draw_text_with_mask(
         bbox = cache["bbox"]
         text_mask = cache["mask"]
 
-        # Le masque de fond reste dynamique.
+        # The background mask remains dynamic.
         if background is not None:
             draw_mask(
                 (
@@ -514,8 +514,8 @@ def draw_text_with_mask(
                 radius
             )
 
-        # Le masque de glyphes applique la couleur avec l'antialiasing.
-        # On tient compte du décalage du bbox pour conserver l'alignement.
+        # The glyph mask applies color with anti-aliasing.
+        # We take the bbox offset into account to maintain alignment.
         core.image.paste(
             fill,
             (
@@ -526,7 +526,7 @@ def draw_text_with_mask(
         )
         return
 
-    # Comportement actuel, sans cache
+    # Current behavior, without a cache
     if background is not None:
         if text_bbox is None:
             bbox = core.draw.textbbox(position, text, font=font)
