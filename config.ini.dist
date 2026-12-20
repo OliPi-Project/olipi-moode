@@ -18,7 +18,7 @@ type =
 i2c_address =
 gpio_dc =
 gpio_rst =
-### hdmi_mode: standalone (black background around OliPi) or terminal (terminal visible behind OliPi).
+### hdmi_mode: standalone (black background around OliPi) or terminal (terminal visible to the left of OliPi).
 hdmi_mode = standalone
 ### Separate UI dimensions for HDMI terminal mode. By default, half of the screen resolution is used.
 #terminal_ui_width = 480
@@ -43,7 +43,7 @@ show_clock = True
 show_spectrum = False
 show_peak_vu = off
 peak_vu_style = horizontal_inline
-show_scale_labels = False
+show_scale_labels = True
 ### Display Spectrum / horizontal meters at the bottom of the screen between volume and time:
 show_meters_alt = False
 ### Uncomment and modify if needed to tweak fonts size:
@@ -172,7 +172,7 @@ KEY_DOWN = KEY_DOWN, KEY_KP2
 KEY_LEFT = KEY_LEFT, KEY_KP4
 KEY_RIGHT = KEY_RIGHT, KEY_KP6
 KEY_OK = KEY_ENTER, KEY_KPENTER
-KEY_BACK = KEY_HOME, KEY_LEFTMETA, KEY_TAB
+KEY_BACK = KEY_BACKSPACE, KEY_HOME, KEY_LEFTMETA, KEY_TAB
 KEY_CHANNELUP = KEY_PAGEUP, KEY_KP9
 KEY_CHANNELDOWN = KEY_PAGEDOWN, KEY_KP3
 KEY_PLAY = KEY_PLAYPAUSE, KEY_SPACE

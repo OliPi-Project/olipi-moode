@@ -44,21 +44,42 @@ And follow instructions.
 
 Latest updates:
 
-    - Add keyboard controls
-    - Now support screen SSD1305 128x32 2.2"
-    - Add a VU meter in addition to the existing peak meter
-    - Add new options in the UI configuration menu or via config.ini:
-      - Show/Hide Volume Bar 
-      - Display Radio/Artist/title in one line
-      - Display covers on full background or resized
-      - Display Peak, Vu, both or nothing
-      - Show/Hide scale & label for Peak/Vu meters
-      - Display meters horizontally inline/separate or vertically
-      - Display horizontal meters bottom between vol and time
-    - "peak_soft_correct" in config.ini to enable/disable software volume correction (Peak & Vu use mpd vol or not)
-    - Can change fonts size in config.ini
-    - Add Bluetooth metas & covers
-    - Some improvements to audio analysis
+    - Add keyboard controls with configurable key mapping.
+    - Add HDMI display support:
+      - Select UI resolutions at install, independent of the physical framebuffer resolution.
+      - Add automatic HDMI backend detection and selection:
+        - Use Tkinter/X11 to overlay the OliPi interface directly on the moOde album cover (local web UI) if it is enabled:
+          - Need to test on other screens to make sure the OliPi window appears in the correct position.
+          - You can resize and move the window with the mouse or minimize/maximize on click icon.
+        - Else use the Raspberry Pi framebuffer when running without an X11 desktop environment:
+          - `Standalone` mode (black background around OliPi) and `Terminal` mode (terminal visible at left of OliPi).
+          - You can switch modes using the F11 key. 
+          - Press F12 to grab/ungrab the keyboard to use the terminal or control OliPi.
+    - Add support for SSD1305 128×32 2.2" displays.
+    - Screen diag & PPI scale replaced by DEFAULT_FONT_SCALE and can be tweak in ini with font_scale.
+    - Add a VU meter alongside the existing Peak meter.
+    - Add new UI configuration options, also configurable via `config.ini`:
+      - Show/hide the volume bar.
+      - Display radio, artist and title on a single line.
+      - Display album covers as full-screen backgrounds or resized images.
+      - Display Peak meter, VU meter, both or neither.
+      - Show/hide meter scales and labels.
+      - Arrange meters horizontally (inline or separate) or vertically.
+      - Display horizontal meters at the bottom, between volume and time.
+    - Add `peak_soft_correct` option in `config.ini` to enable/disable software volume correction for Peak and VU meters.
+    - Add configurable font sizes and global font scaling via `config.ini`.
+    - Add Bluetooth metadata and album cover support.
+    - Optimize Now Playing rendering and drawing performance.
+    - Improve audio analysis and spectrum processing.
+    - Optimize display rendering and refresh performance:
+      - Introduce a centralized C-based RGB565 converter shared across supported display drivers.
+      - Optimize RGB888/RGB to RGB565 pixel conversion.
+      - Support rotation, color inversion and RGB/BGR pixel formats directly in the C converter.
+      - Add direct access to Pillow image memory to avoid the overhead of `tobytes()` when supported.
+      - Keep a fallback conversion path for unsupported Pillow versions.
+      - Add direct framebuffer memory access and optimized framebuffer writes.
+      - Optimize SPI framebuffer transfers and `txbuflen` settings for ST7735, ST7789 and SSD1351 displays.
+      - Add HDMI DRM framebuffer support with VBlank synchronization to reduce screen tearing.
     ...
 
     - Playing Songlog entries via YT from playlist. 
@@ -112,6 +133,7 @@ Latest updates:
 - **Ability to add custom actions to unused keys directly from the screen.**
 - **LIRC Installation and Configuration Script.**
 - **GPIO button, rotary encoder and MPR121 capcitive touch sensor support.** (configuration via config.ini)
+- **Support keyboard for controls and input.**
 
 
 ## 📦 System requirements
@@ -126,10 +148,11 @@ Latest updates:
       - Push Button and/or Rotary Encoder (if used)
       - MPR121 capacitive touch module (if used)
   
-  **Screens supported**:
+ **Screens supported**:
   
       | Screen      | Resolution | Diag (") | Color      | 
       | ----------- | ---------- | -------- | ---------- |
+      | HDMI        | all        | all      | RGB        |
       | SSD1305 I2C | 128×32     | 2.2      | Monochrome |
       | SSD1305 SPI | 128×32     | 2.2      | Monochrome |
       | SSD1306 I2C | 128×64     | 0.96     | Monochrome |
@@ -317,7 +340,7 @@ OliPi MoOde uses `rpi-lgpio` which is a compatibility package intended to provid
 
 ### ⌨ Keyboard controls
 
-OliPi MoOde also supports USB keyboard. It can be used to navigate the interfaces, control playback and enter text in the browser search or rename playlist.
+OliPi MoOde also supports USB keyboard. It can be used to navigate the interfaces, control playback and enter text in the browser search input or rename playlist.
 
 The keyboard layout is detected from the system configuration (`/etc/default/keyboard`), so characters and modifiers follow your configured layout.
 
@@ -345,6 +368,8 @@ The keyboard layout is detected from the system configuration (`/etc/default/key
 | `KEY_MUTE`        | Mute / M               |
 | `KEY_POWER`       | Power / Sleep / End    |
 
+The F11 key (KEY_F11) is used to toggle hdmi framebuffer mode (`Standalone` mode (black background around OliPi) and `Terminal` mode (terminal visible at left of OliPi))
+
 The F12 key (KEY_F12) is used to release the keyboard's exclusive control to OliPi, which allows you to type in the terminal or, conversely, to prevent anything from being typed in the terminal while using controls or shortcuts. It should not be used in mapping or as a shortcut.
 
 **Custom keyboard mapping**
@@ -369,11 +394,11 @@ You can assign additional actions on your unused buttons.
 
 For loading radio station, playlist, album, or song: 
 
-Use the "**Set shortcut**" option from the menu (Or long press **OK** button in the UI library browser) on the item you want to create a shortcut for, then press the unused button of your choice (excluding the essential and optional OliPy buttons), and that’s it.
+Use the "**Set shortcut**" option from the menu (Or long press **OK** button in the UI library browser) on the item you want to create a shortcut for, then press the unused button/key of your choice (excluding the essential and optional OliPy buttons), and that’s it.
 
 To toggle playback modes and Equalizer curves:
 
-In the Now playing UI go to playback modes or equalizer menus and long press KEY_OK on the item you want to create a shortcut for, then press the unused button of your choice (excluding the essential and optional OliPy buttons), and that’s it.
+In the Now playing UI go to playback modes or equalizer menus and long press KEY_OK on the item you want to create a shortcut for, then press the unused button/key of your choice (excluding the essential and optional OliPy buttons), and that’s it.
 
 Make sure your remote control is set up correctly, see [IR remote configuration](#-ir-remote-configuration) if necessary. 
 It is also possible to assign shortcuts to the GPIO buttons and the MPR121 pads by using custom button names in config.ini and proceeding in the same way as stated above.
@@ -414,6 +439,7 @@ And/or with GPIO button (If you use MPR121 and GPIO You can comment out all unus
   KEY_SHORTCUT = 25
   KEY_MYKEY = 22
   ```
+
 For Keyboard, unused keys can also be assigned to custom shortcuts in the [shortcuts] section, using their corresponding KEY_NAME.
 
 Custom shortcuts are stored in the config.ini file under the **[shortcuts]** section. They can also be configured manually if you know the path (relative to the MPD library) or the name of the item you want to configure. Special characters and spaces are allowed.  

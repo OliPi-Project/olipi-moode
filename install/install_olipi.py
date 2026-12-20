@@ -1169,6 +1169,7 @@ def configure_screen(olipi_moode_dir, olipi_core_dir):
         
         if meta.get("height") <= 64:
             core_config.save_config("show_icons", False, section="nowplaying", preserve_case=True)
+            core_config.save_config("show_scale_labels", False, section="nowplaying", preserve_case=True)
             core_config.reload_config()
         if meta.get("height") < 64:
             core_config.save_config("show_one_line", True, section="nowplaying", preserve_case=True)      
