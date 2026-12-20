@@ -7,8 +7,13 @@
 
 # OliPi MoOde
 
-OliPi MoOde is an user interface for OLED/LCD screens >= 128x64 for [Moode Audio](https://moodeaudio.org/) with control via IR remote and/or GPIO buttons/rotary encoder. And now also with MPR121 capacitive touch.
-It allows to design audio boxes with built-in displays and controls.
+**OliPi MoOde** is a lightweight local user interface for [moOde audio](https://moodeaudio.org/), designed to provide a responsive and convenient way to interact with your audio system without relying on a web browser.
+
+It supports a wide range of displays, including OLED, LCD and HDMI screens, and is optimized to run smoothly even on low-powered hardware such as the Raspberry Pi Zero 2 W.
+
+OliPi provides a rich Now Playing interface with album artwork, audio visualizations, playback information and customizable layouts. It also allows you to control moOde locally through various physical input methods, including IR remote controls, GPIO buttons, rotary encoders, MPR121 capacitive touch sensors and USB keyboard.
+
+Whether building a custom audio player with the feel of a traditional hi-fi component, complete with its own display and physical controls, or enhancing an existing moOde setup, OliPi brings a more hands-on listening experience while keeping all the flexibility and connectivity of moOde, including its web interface.
 
 <p align="center">
   <img src="https://github.com/OliPi-Project/olipi-moode/blob/main/docs/screenshots/Proto-V2.jpg" width="802" alt="Proto V2">
