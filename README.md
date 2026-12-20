@@ -31,69 +31,52 @@ Setting up custom shortcuts: [https://youtu.be/xP5Zl5nR0Qw](https://youtu.be/xP5
 
 ## ❔ What's new?
 
->With the Moode 10.3.6 update, a dependency conflict has arisen that prevents MPD from starting. You must update OliPi MoOde to v0.5.6+ to resolve this issue.
+>With the Moode 10.3.6 update, a dependency conflict has arisen that prevents MPD from starting. You must update OliPi MoOde to latest version to resolve this issue.
 
-**<u>V0.5.0-pre</u> +** 
-
-If you're updating from a version prior to v0.4.0 a full update are required (don't skip screen configuration and update or reinstall venv). No need to force a config.ini reset when prompt.
-
-If you're updating from a version prior to v0.3.0, a fresh install is required. You can uninstall all with: `sudo bash ~/olipi-moode/install/uninstall-olipi-moode.sh` And perform a fresh [installation](#-installation). Remember to make a backup of your config.ini if necessary. (Remote control .conf files are not deleted)
+**<u>V0.6.0-pre</u> +** 
 
 To update Olipy-Moode, simply run the following command: `python3 ~/olipi-moode/install/install_olipi.py`  
 And follow instructions.
 
 Latest updates:
 
-    - Add keyboard controls with configurable key mapping.
-    - Add HDMI display support:
-      - Select UI resolutions at install, independent of the physical framebuffer resolution.
-      - Add automatic HDMI backend detection and selection:
-        - Use Tkinter/X11 to overlay the OliPi interface directly on the moOde album cover (local web UI) if it is enabled:
-          - Need to test on other screens to make sure the OliPi window appears in the correct position.
-          - You can resize and move the window with the mouse or minimize/maximize on click icon.
-        - Else use the Raspberry Pi framebuffer when running without an X11 desktop environment:
-          - `Standalone` mode (black background around OliPi) and `Terminal` mode (terminal visible at left of OliPi).
-          - You can switch modes using the F11 key. 
-          - Press F12 to grab/ungrab the keyboard to use the terminal or control OliPi.
-    - Add support for SSD1305 128×32 2.2" displays.
-    - Screen diag & PPI scale replaced by DEFAULT_FONT_SCALE and can be tweak in ini with font_scale.
-    - Add a VU meter alongside the existing Peak meter.
-    - Add new UI configuration options, also configurable via `config.ini`:
-      - Show/hide the volume bar.
-      - Display radio, artist and title on a single line.
-      - Display album covers as full-screen backgrounds or resized images.
-      - Display Peak meter, VU meter, both or neither.
-      - Show/hide meter scales and labels.
-      - Arrange meters horizontally (inline or separate) or vertically.
-      - Display horizontal meters at the bottom, between volume and time.
-    - Add `peak_soft_correct` option in `config.ini` to enable/disable software volume correction for Peak and VU meters.
-    - Add configurable font sizes and global font scaling via `config.ini`.
-    - Add Bluetooth metadata and album cover support.
-    - Optimize Now Playing rendering and drawing performance.
-    - Improve audio analysis and spectrum processing.
-    - Optimize display rendering and refresh performance:
-      - Introduce a centralized C-based RGB565 converter shared across supported display drivers.
-      - Optimize RGB888/RGB to RGB565 pixel conversion.
-      - Support rotation, color inversion and RGB/BGR pixel formats directly in the C converter.
-      - Add direct access to Pillow image memory to avoid the overhead of `tobytes()` when supported.
-      - Keep a fallback conversion path for unsupported Pillow versions.
-      - Add direct framebuffer memory access and optimized framebuffer writes.
-      - Optimize SPI framebuffer transfers and `txbuflen` settings for ST7735, ST7789 and SSD1351 displays.
-      - Add HDMI DRM framebuffer support with VBlank synchronization to reduce screen tearing.
-    ...
-
-    - Playing Songlog entries via YT from playlist. 
-    - Remove check for zram (Moode now use 4gb swap files).
-    - Follow radio track covers choice if enabled via the Moode UI (used in OliPi with screensaver cover).
-    - Add equalizer menus to select a parametric or graphic preset.
-    - Can set shortcut for EQ and playback modes.
-    ...
-    
-    - Add menu option "Set shortcut" in library browser UI to configure not used remote keys, MPR121 pads and GPIO buttons for loading radio, album folder or track.
-    - Rework for some action/key ( See [Key configuration](#-key-configuration) ).
-    - Update & cleaning for Bluetooth to use set-btaudio.php and vol.sh to set volume.
-    - Now use moodeutl to toggle renderers.
-    ...
+  - Add keyboard controls with configurable key mapping.
+  - Add HDMI display support:
+    - Select UI resolutions at install, independent of the physical framebuffer resolution.
+    - Add automatic HDMI backend detection and selection:
+      - Use Tkinter/X11 to overlay the OliPi interface directly on the moOde album cover (local web UI) if it is enabled:
+        - Need to test on other screens to make sure the OliPi window appears in the correct position.
+        - You can resize and move the window with the mouse or minimize/maximize on click icon.
+      - Else use the Raspberry Pi framebuffer when running without an X11 desktop environment:
+        - `Standalone` mode (black background around OliPi) and `Terminal` mode (terminal visible at left of OliPi).
+        - You can switch modes using the F11 key. 
+        - Press F12 to grab/ungrab the keyboard to use the terminal or control OliPi.
+  - Add support for SSD1305 128×32 2.2" displays.
+  - Screen diag & PPI scale replaced by DEFAULT_FONT_SCALE and can be tweak in ini with font_scale.
+  - Add a VU meter alongside the existing Peak meter.
+  - Add new UI configuration options, also configurable via `config.ini`:
+    - Show/hide the volume bar.
+    - Display radio, artist and title on a single line.
+    - Display album covers as full-screen backgrounds or resized images.
+    - Display Peak meter, VU meter, both or neither.
+    - Show/hide meter scales and labels.
+    - Arrange meters horizontally (inline or separate) or vertically.
+    - Display horizontal meters at the bottom, between volume and time.
+  - Add `peak_soft_correct` option in `config.ini` to enable/disable software volume correction for Peak and VU meters.
+  - Add configurable font sizes and global font scaling via `config.ini`.
+  - Add Bluetooth metadata and album cover support.
+  - Optimize Now Playing rendering and drawing performance.
+  - Improve audio analysis and spectrum processing.
+  - Optimize display rendering and refresh performance:
+    - Introduce a centralized C-based RGB565 converter shared across supported display drivers.
+    - Optimize RGB888/RGB to RGB565 pixel conversion.
+    - Support rotation, color inversion and RGB/BGR pixel formats directly in the C converter.
+    - Add direct access to Pillow image memory to avoid the overhead of `tobytes()` when supported.
+    - Keep a fallback conversion path for unsupported Pillow versions.
+    - Add direct framebuffer memory access and optimized framebuffer writes.
+    - Optimize SPI framebuffer transfers and `txbuflen` settings for ST7735, ST7789 and SSD1351 displays.
+    - Add HDMI DRM framebuffer support with VBlank synchronization to reduce screen tearing.
+  ...
     
     Still lots of things to perform/correct before going to V1...
 
