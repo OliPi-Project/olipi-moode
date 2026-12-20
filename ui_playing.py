@@ -349,10 +349,10 @@ def _resize_icon(img, base_size=16):
         return None
     if core.height <= 64:
         return img.resize((15, 15), core.Image.Resampling.LANCZOS)
-    scale = core.default_font_scale
+    scale = core.default_font_scale / 1.2
     if scale == 1.0:
         return img
-    size = max(1, round(base_size * scale))
+    size = max(1, int(base_size * scale))
     return img.resize((size, size), core.Image.Resampling.LANCZOS)
 
 def load_icons_from_theme():
