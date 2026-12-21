@@ -4876,7 +4876,8 @@ def finish_press(key):
     global menu_active, menu_selection, songlog_active, songlog_selection, songlog_action_active, songlog_action_selection
     global power_menu_active, power_menu_selection, playback_modes_menu_active, playback_modes_selection
     global tool_menu_selection, tool_menu_active, config_menu_active, config_menu_selection
-    global theme_menu_active, theme_menu_selection, ui_menu_active, ui_menu_selection, screensaver_menu_active, screensaver_menu_selection, sleep_timeout_options
+    global theme_menu_active, theme_menu_selection, ui_menu_active, ui_menu_selection
+    global screensaver_mode, screensaver_menu_active, screensaver_menu_selection, sleep_timeout_options
     global help_active, help_selection, hardware_info_active, hardware_info_selection, language_menu_active, language_menu_selection
     global confirm_box_active, confirm_box_selection, confirm_box_callback, renderers_menu_active, renderers_menu_selection
     global bluetooth_menu_active, bluetooth_menu_selection, bluetooth_scan_menu_active, bluetooth_scan_menu_selection
@@ -5617,12 +5618,10 @@ def finish_press(key):
             elif option_id == "select":
                 pass
             else:
-                screensaver_menu_active = False
-                screensaver_mode = screensaver_menu_options[screensaver_menu_selection]["id"]
-                core.save_config("screensaver_mode", screensaver_mode , section="settings")
-                core.show_message(core.t("info_screensaver_set", selected=screensaver_menu_options[screensaver_menu_selection]["label"]))
-                time.sleep(1)
-                restart_service()
+                new_mode = screensaver_menu_options[screensaver_menu_selection]["id"]
+                if new_mode != screensaver_mode:
+                    screensaver_mode = new_mode
+                    core.save_config("screensaver_mode", screensaver_mode, section="settings")
             core.reset_scroll("menu_item", "menu_title")
         return
 

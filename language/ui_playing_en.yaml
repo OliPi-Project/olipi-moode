@@ -60,7 +60,6 @@ info_key_reserved: "Error: {key} is reserved"
 
 info_language_set: "Language: {selected} - reloading..."
 info_theme_set: "Theme selected: {selected} - reloading..."
-info_screensaver_set: "Screensaver selected: {selected} - reloading..."
 info_debug_on: "Debug On, reloading..."
 info_debug_off: "Debug Off, reloading..."
 

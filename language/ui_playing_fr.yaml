@@ -60,7 +60,6 @@ info_key_reserved: "Erreur: {key} est réservée"
 
 info_language_set: "Langue : {selected} - rechargement..."
 info_theme_set: " Thème séléctionné: {selected} - rechargement..."
-info_screensaver_set: "Ecran de veille séléctionné: {selected} - rechargement..."
 info_debug_on: "Debug activé, rechargement..."
 info_debug_off: "Debug désactivé, rechargement..."
 
