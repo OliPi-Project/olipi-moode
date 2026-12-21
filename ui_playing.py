@@ -24,8 +24,9 @@ import unicodedata
 from pathlib import Path
 from urllib.parse import urlparse
 from mpd import MPDClient
+from io import BytesIO
 
-debug_perf = True
+debug_perf = False
 
 OLIPIMOODE_DIR = Path(__file__).resolve().parent
 os.environ.setdefault("OLIPI_DIR", str(OLIPIMOODE_DIR))
@@ -312,7 +313,6 @@ show_cover_alt = show_cover_bg == "resized"
 
 screensaver_mode = core.get_config("settings", "screensaver_mode", fallback="blank", type=str)
 if screensaver_mode == "covers" or show_cover:
-    from io import BytesIO
     if core.display_format == "MONO":
         from PIL import ImageEnhance, ImageOps, ImageFilter
 DYNAMIC_SS = ("orbital", "spectrum")
@@ -450,15 +450,15 @@ def draw_text_with_mask(
         if not text:
             return
 
-        # Separate cache for each text location
+        # Cache séparé pour chaque emplacement de texte
         text_cache = core.scroll_state.setdefault(
             "nowplaying_text_cache",
             {}
         )
         cache = text_cache.setdefault(cache_name, {})
 
-        # Color must be part of the key:
-        # The text can remain the same while its color changes.
+        # La couleur doit faire partie de la clé :
+        # le texte peut rester identique alors que sa couleur change.
         fill_key = tuple(fill) if isinstance(fill, (tuple, list)) else fill
 
         cache_key = (
@@ -468,15 +468,15 @@ def draw_text_with_mask(
             core.display_format
         )
 
-        # Pre-render only if the content or its settings change
+        # Pré-rendu uniquement si le contenu ou ses paramètres changent
         if cache.get("key") != cache_key:
             bbox = text_bbox if text_bbox is not None else font.getbbox(text)
 
             width = max(1, bbox[2] - bbox[0])
             height = max(1, bbox[3] - bbox[1])
 
-            # Anti-aliased grayscale mask for color displays.
-            # Binary mask for monochrome screens.
+            # Masque antialiasé en niveaux de gris pour les écrans couleur.
+            # Masque binaire pour les écrans monochromes.
             if core.display_format == "MONO":
                 text_mask = core.Image.new("1", (width, height), 0)
                 mask_fill = 1
@@ -501,7 +501,7 @@ def draw_text_with_mask(
         bbox = cache["bbox"]
         text_mask = cache["mask"]
 
-        # The background mask remains dynamic.
+        # Le masque de fond reste dynamique.
         if background is not None:
             draw_mask(
                 (
@@ -514,8 +514,8 @@ def draw_text_with_mask(
                 radius
             )
 
-        # The glyph mask applies color with anti-aliasing.
-        # We take the bbox offset into account to maintain alignment.
+        # Le masque de glyphes applique la couleur avec l'antialiasing.
+        # On tient compte du décalage du bbox pour conserver l'alignement.
         core.image.paste(
             fill,
             (
@@ -526,7 +526,7 @@ def draw_text_with_mask(
         )
         return
 
-    # Current behavior, without a cache
+    # Comportement actuel, sans cache
     if background is not None:
         if text_bbox is None:
             bbox = core.draw.textbbox(position, text, font=font)
@@ -643,12 +643,13 @@ def run_sleep_loop():
     elif screensaver_mode == "orbital":
         from screensavers.screensaver_orbital import SaverOrbital
         saver = SaverOrbital(core, palette=PALETTE_SPECTRUM)
+        pacer = core.FramePacer()
         while is_sleeping:
             levels = spectrum.get_levels() if spectrum else None
             saver.update(levels)
             saver.draw()
             core.refresh()
-            time.sleep(core.REFRESH_INTERVAL)
+            pacer.wait()
 
     elif screensaver_mode == "spectrum":
         ratio = core.width / core.height
@@ -661,16 +662,16 @@ def run_sleep_loop():
         # safety clamps
         spectrum_h = max(24, spectrum_h)
         spectrum_h = min(int(core.height * 0.55), spectrum_h)
-
         #spectrum_h = max(25, min(80, (core.height // 2) - (core.height // 10)))
         y_spectrum_top = core.height - spectrum_h
+        pacer = core.FramePacer()
         while is_sleeping:
             if spectrum:
                 core.draw.rectangle((0, 0, core.width, core.height), fill=core.COLOR_BG)
                 levels = spectrum.get_levels()
                 draw_spectrum(y_top=y_spectrum_top, height=spectrum_h, levels=levels)
                 core.refresh()
-            time.sleep(core.REFRESH_INTERVAL)
+            pacer.wait()
 
     elif screensaver_mode == "clock":
         margin = int(min(core.width, core.height) * 0.14)
@@ -1111,119 +1112,156 @@ def request_cover(placeholder=None, **kwargs):
                 f"placeholder={placeholder is not None}"
             )
 
+def refresh_current_cover():
+    get_radio_track_covers_enabled()
+    placeholder = get_fallback_image("Cover turned ON")
+    # Bluetooth local
+    if is_bt_local_active():
+        try:
+            if os.path.isfile(BTMeta_Path):
+                with open(BTMeta_Path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+
+                if data and data.get("title"):
+                    request_cover(
+                        placeholder=placeholder,
+                        source="bt",
+                        artist=data.get("artist", ""),
+                        title=data.get("title", ""),
+                        cover_url=data.get("cover_url", ""),
+                        radio_covers=bool(global_state.get("radio_track_covers"))
+                    )
+                    return
+        except Exception as e:
+            if core.DEBUG:
+                print("Cover refresh BT error:", e)
+    # MPD (library or radio)
+    path = global_state.get("path", "")
+    if not path:
+        global_state["cover_img"] = placeholder
+        return
+    request_cover(
+        placeholder=placeholder,
+        source="mpd",
+        path=path,
+        title=global_state.get("title", ""),
+        artist_album=global_state.get("artist_album", ""),
+        album=global_state.get("album", ""),
+        radio_covers=bool(global_state.get("radio_track_covers"))
+    )
+
 def cover_worker():
     global cover_pending
-    if screensaver_mode == "covers" or show_cover:
-        while True:
-            cover_event.wait()
-            with cover_lock:
-                request = cover_pending
-                cover_pending = None
-                cover_event.clear()
-            if not request:
-                continue
-            request_id, data = request
-            if core.DEBUG:
-                print(
-                    f"[COVER WORKER #{request_id}] "
-                    f"path={data.get('path', '')} "
-                    f"title={data.get('title', '')}"
-                )
-            try:
-                source = data["source"]
-                path = data.get("path", "")
-                title = data.get("title", "")
-                artist = data.get("artist", "")
-                artist_album = data.get("artist_album", "")
-                album = data.get("album", "")
-                cover_url_bt = data.get("cover_url", "")
-                cover_img = None
-                radio_covers = data.get("radio_covers", False)
+    while True:
+        cover_event.wait()
+        with cover_lock:
+            request = cover_pending
+            cover_pending = None
+            cover_event.clear()
+        if not request:
+            continue
+        request_id, data = request
+        if core.DEBUG:
+            print(
+                f"[COVER WORKER #{request_id}] "
+                f"path={data.get('path', '')} "
+                f"title={data.get('title', '')}"
+            )
+        try:
+            source = data["source"]
+            path = data.get("path", "")
+            title = data.get("title", "")
+            artist = data.get("artist", "")
+            artist_album = data.get("artist_album", "")
+            album = data.get("album", "")
+            cover_url_bt = data.get("cover_url", "")
+            cover_img = None
+            radio_covers = data.get("radio_covers", False)
 
-                ### Library covers
-                if source == "mpd" and path and not path.startswith("http"):
-                    client = MPDClient()
-                    client.timeout = 10
+            ### Library covers
+            if source == "mpd" and path and not path.startswith("http"):
+                client = MPDClient()
+                client.timeout = 10
+                try:
+                    client.connect("localhost", 6600)
+                    pic = client.readpicture(path)
+                    raw = pic.get("binary")
+
+                    if raw:
+                        img = core.Image.open(BytesIO(raw))
+                        cover_img = convert_img_for_display(img)
+                    if cover_img is None:
+                        cover_img = get_fallback_image("MPD Library")
+                finally:
                     try:
-                        client.connect("localhost", 6600)
-                        pic = client.readpicture(path)
-                        raw = pic.get("binary")
+                        client.disconnect()
+                    except Exception:
+                        pass
 
-                        if raw:
-                            img = core.Image.open(BytesIO(raw))
-                            cover_img = convert_img_for_display(img)
-                        if cover_img is None:
-                            cover_img = get_fallback_image("MPD Library")
-                    finally:
-                        try:
-                            client.disconnect()
-                        except Exception:
-                            pass
-
-                ### HTTP covers
-                elif source == "mpd" and path.startswith("http"):
-                    is_yt = path.startswith(("https://rr", "https://manifest"))
-                    if radio_covers:
-                        # Wait for moOde to populate its SQL cache
-                        cover_url = None
-                        start_time = time.monotonic()
-                        timeout = 10
-                        while time.monotonic() - start_time < timeout:
-                            # Stop waiting if a newer cover request is pending
-                            with cover_lock:
-                                if request_id != cover_request_id:
-                                    break
-                            cover_url = get_cached_cover_url(title)
-                            if cover_url:
-                                if core.DEBUG:
-                                    print(f"Cover found in moOde cache after {time.monotonic() - start_time:.1f}s")
-                                break
-                            time.sleep(0.5)
-                        if not cover_url:
-                            if core.DEBUG:
-                                print(f"Cover url NOT found in sql cache after {timeout}s")
-                        # Only search if this request is still current
+            ### HTTP covers
+            elif source == "mpd" and path.startswith("http"):
+                is_yt = path.startswith(("https://rr", "https://manifest"))
+                if radio_covers:
+                    # Wait for moOde to populate its SQL cache
+                    cover_url = None
+                    start_time = time.monotonic()
+                    timeout = 10
+                    while time.monotonic() - start_time < timeout:
+                        # Stop waiting if a newer cover request is pending
                         with cover_lock:
-                            is_current = request_id == cover_request_id
-                        if is_current and not cover_url:
-                            cover_url = search_radiocover_plus(title, "" if is_yt else artist_album)
-                        if is_current and cover_url:
-                            cover_img = download_cover_image(cover_url)
-                    # Radio station logo fallback
-                    if not cover_img and not is_yt and album != "Unknown Radio":
-                        cover_img = get_radio_logo(album)
-
-                ### Bluetooth covers
-                elif source == "bt":
-                    if radio_covers:
-                        artist_title = f"{artist} - {title}"
-                        cover_url = (
-                            cover_url_bt
-                            if cover_url_bt and not cover_url_bt.endswith("images/default-album-cover.jpg")
-                            else search_radiocover_plus(artist_title, "")
-                        )
+                            if request_id != cover_request_id:
+                                break
+                        cover_url = get_cached_cover_url(title)
                         if cover_url:
-                            cover_img = download_cover_image(cover_url)
+                            if core.DEBUG:
+                                print(f"Cover found in moOde cache after {time.monotonic() - start_time:.1f}s")
+                            break
+                        time.sleep(0.5)
+                    if not cover_url:
+                        if core.DEBUG:
+                            print(f"Cover url NOT found in sql cache after {timeout}s")
+                    # Only search if this request is still current
+                    with cover_lock:
+                        is_current = request_id == cover_request_id
+                    if is_current and not cover_url:
+                        cover_url = search_radiocover_plus(title, "" if is_yt else artist_album)
+                    if is_current and cover_url:
+                        cover_img = download_cover_image(cover_url)
+                # Radio station logo fallback
+                if not cover_img and not is_yt and album != "Unknown Radio":
+                    cover_img = get_radio_logo(album)
 
-                if cover_img is None:
-                    cover_img = get_fallback_image("Cover Worker found nothing")
-            except Exception as e:
-                if core.DEBUG:
-                    print("Cover worker error:", e)
-                cover_img = get_fallback_image("Cover Worker Error")
+            ### Bluetooth covers
+            elif source == "bt":
+                if radio_covers:
+                    artist_title = f"{artist} - {title}"
+                    cover_url = (
+                        cover_url_bt
+                        if cover_url_bt and not cover_url_bt.endswith("images/default-album-cover.jpg")
+                        else search_radiocover_plus(artist_title, "")
+                    )
+                    if cover_url:
+                        cover_img = download_cover_image(cover_url)
 
-            # Only update the display if this is still the latest request
-            with cover_lock:
-                if request_id == cover_request_id:
-                    global_state["cover_img"] = cover_img
+            if cover_img is None:
+                cover_img = get_fallback_image("Cover Worker found nothing")
+        except Exception as e:
+            if core.DEBUG:
+                print("Cover worker error:", e)
+            cover_img = get_fallback_image("Cover Worker Error")
 
-                    if core.DEBUG and cover_img:
-                        print(
-                            f"[COVER OK #{request_id}] "
-                            f"title={title} size={cover_img.size}"
-                        )
-                elif core.DEBUG:
-                    print(f"[COVER DISCARDED #{request_id}] title={title}")
+        # Only update the display if this is still the latest request
+        with cover_lock:
+            if request_id == cover_request_id:
+                global_state["cover_img"] = cover_img
+
+                if core.DEBUG and cover_img:
+                    print(
+                        f"[COVER OK #{request_id}] "
+                        f"title={title} size={cover_img.size}"
+                    )
+            elif core.DEBUG:
+                print(f"[COVER DISCARDED #{request_id}] title={title}")
 
 def player_status_thread():
     global last_title_seen, last_artist_seen, menu_context_flag
@@ -5502,14 +5540,15 @@ def finish_press(key):
                 core.save_config("show_progress_barre", new_progress, section="nowplaying")
                 show_progress_barre = new_progress
             elif option_id == "cover_bg":
+                old_cover_bg = show_cover_bg
                 idx = cover_bg_options.index(show_cover_bg)
                 new_cover_bg = cover_bg_options[(idx + 1) % len(cover_bg_options)]
                 show_cover_bg = new_cover_bg
                 core.save_config("show_cover_bg", show_cover_bg, section="nowplaying")
                 show_cover = show_cover_bg != "off"
                 show_cover_alt = show_cover_bg == "resized"
-                if new_cover_bg != "off":
-                    global_state["cover_img"] = get_fallback_image("Cover turned ON")
+                if old_cover_bg == "off" and new_cover_bg != "off":
+                    refresh_current_cover()
             elif option_id == "spectrum":
                 if not is_spectrum_available():
                     core.show_message(core.t("error_spectrum"))
@@ -5640,8 +5679,7 @@ set_custom_hooks(core.t, core.config, core.show_message)
 def main():
     global previous_blocking_render, idle_timer
 
-    FRAME_PERIOD = 1.0 / core.TARGET_FPS
-    next_frame = time.monotonic()
+    frame_pacer = core.FramePacer()
 
     threading.Thread(target=player_status_thread, daemon=True).start()
     threading.Thread(target=mixer_status_thread, daemon=True).start()
@@ -5675,22 +5713,9 @@ def main():
             # --- frame pacing ---
             if is_sleeping and screensaver_mode not in DYNAMIC_SS:
                 time.sleep(0.1)
-                next_frame = time.monotonic() + FRAME_PERIOD
+                frame_pacer.reset()
             else:
-                next_frame += FRAME_PERIOD
-
-                now = time.monotonic()
-
-                # Skip missed frames instead of accumulating delay
-                if next_frame <= now:
-                    missed = int((now - next_frame) / FRAME_PERIOD) + 1
-                    next_frame += missed * FRAME_PERIOD
-
-                delay = next_frame - now
-                #print(f"Delay = {delay}")
-
-                if delay > 0:
-                    time.sleep(delay)
+                frame_pacer.wait()
     except KeyboardInterrupt:
         if core.DEBUG:
             print("Closing")
