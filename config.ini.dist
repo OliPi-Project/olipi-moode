@@ -51,6 +51,7 @@ show_meters_alt = False
 #font_size_vol_clock = 10
 #font_size_stop_clock = 24
 #font_size_extra_info = 9
+#font_meters_label = 6
 
 [other_fonts]
 #font_title_menu = 10
