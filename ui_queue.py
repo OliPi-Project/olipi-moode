@@ -1429,8 +1429,7 @@ set_custom_hooks(core.t, core.config, core.show_message)
 def main():
     global previous_blocking_render, idle_timer
 
-    FRAME_PERIOD = 1.0 / core.TARGET_FPS
-    next_frame = time.monotonic()
+    frame_pacer = core.FramePacer()
 
     fetch_queue()
     threading.Thread(target=monitor_mpd_status, daemon=True).start()
@@ -1462,22 +1461,9 @@ def main():
             # --- frame pacing ---
             if is_sleeping:
                 time.sleep(0.1)
-                next_frame = time.monotonic() + FRAME_PERIOD
+                frame_pacer.reset()
             else:
-                next_frame += FRAME_PERIOD
-
-                now = time.monotonic()
-
-                # Skip missed frames instead of accumulating delay
-                if next_frame <= now:
-                    missed = int((now - next_frame) / FRAME_PERIOD) + 1
-                    next_frame += missed * FRAME_PERIOD
-
-                delay = next_frame - now
-                #print(f"Delay = {delay}")
-
-                if delay > 0:
-                    time.sleep(delay)
+                frame_pacer.wait()
 
     except KeyboardInterrupt:
         if core.DEBUG:
