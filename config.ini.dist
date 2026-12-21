@@ -46,14 +46,16 @@ peak_vu_style = horizontal_inline
 show_scale_labels = True
 ### Display Spectrum / horizontal meters at the bottom of the screen between volume and time:
 show_meters_alt = False
-### Uncomment and modify if needed to tweak fonts size:
-#font_size_artist = 14
-#font_size_vol_clock = 10
-#font_size_stop_clock = 24
-#font_size_extra_info = 9
-#font_meters_label = 6
 
-[other_fonts]
+[fonts]
+### Uncomment and modify if needed to tweak fonts size separately:
+### Nowplaying UI:
+#font_artist = 14
+#font_vol_clock = 10
+#font_stop_clock = 24
+#font_extra_info = 9
+#font_meters_label = 6
+### Other fonts:
 #font_title_menu = 10
 #font_item_menu = 11
 #font_message = 11
