@@ -67,7 +67,7 @@ Latest updates:
 >   - Show/hide meter scales and labels.
 >   - Arrange meters horizontally (inline or separate) or vertically.
 >   - Display horizontal meters at the bottom, between volume and time.
-> - Add `peak_soft_correct` option in `config.ini` to enable/disable software volume correction for Peak and VU meters.
+> - Add `peakvu_soft_correct` option in `config.ini` to enable/disable software volume correction for Peak and VU meters.
 > - Add configurable font sizes and global font scaling via `config.ini`.
 > - Add Bluetooth metadata and album cover support.
 > - Optimize Now Playing rendering and drawing performance.

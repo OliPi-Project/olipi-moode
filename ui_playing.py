@@ -55,7 +55,7 @@ show_peak_vu = core.get_config("nowplaying", "show_peak_vu", fallback="off", typ
 peak_vu_style = core.get_config("nowplaying", "peak_vu_style", fallback="horizontal_inline", type=str)
 show_meters_alt = core.get_config("nowplaying", "show_meters_alt", fallback=False, type=bool)
 show_scale_labels = core.get_config("nowplaying", "show_scale_labels", fallback=False, type=bool)
-peak_correct = core.get_config("spectrum","peak_soft_correct", fallback=False, type=bool)
+peakvu_correct = core.get_config("nowplaying","peakvu_soft_correct", fallback=True, type=bool)
 
 # --- Fonts ui_playing ---
 if core.height < 64:
@@ -3084,7 +3084,7 @@ def start_spectrum():
     with render_lock:
         global spectrum, show_spectrum
         from spectrum_capture import SpectrumCapture
-        n_bars = core.get_config("spectrum", "num_bars", fallback=21, type=int)
+        n_bars = core.get_config("nowplaying", "spectrum_num_bars", fallback=21, type=int)
         spectrum = SpectrumCapture(n_bars)
         spectrum.start()
 
@@ -3332,7 +3332,7 @@ def draw_spectrum(y_top, height, levels, attack=0.75, release=0.70, width_spec=c
             (x0, y_top + y_start)
         )
 
-METER_DB_MIN = -42.0 if peak_correct else -72.0
+METER_DB_MIN = -42.0 if peakvu_correct else -72.0
 METER_DB_GAMMA = 1.0
 METER_DB_STEPS = (6, 8, 10, 12, 18)
 METER_SMOOTHING = {
@@ -4510,7 +4510,7 @@ def draw_nowplaying():
                 volume_state=global_state.get("volume"),
                 mixer_type=global_state.get("mpdmixer"),
                 bt_active=is_bt_local_active(),
-                soft_correct=peak_correct
+                soft_correct=peakvu_correct
             )
             if debug_perf:
                 _np_perf_meters_get += time.perf_counter() - _np_t

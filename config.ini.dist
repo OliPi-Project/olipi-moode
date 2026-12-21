@@ -39,11 +39,13 @@ show_cover_bg = off
 show_vol_bar = True
 show_clock = True
 ### Spectrum/Peak/Vu meters need Loopback actived in Moode > configure > audio > alsa options
-### show_peak_vu = "off", "vu", "peak", "both" | peak_vu_style = "horizontal_inline", "horizontal_separate", "vertical"
 show_spectrum = False
+spectrum_num_bars = 21
+### show_peak_vu = "off", "vu", "peak", "both" | peak_vu_style = "horizontal_inline", "horizontal_separate", "vertical"
 show_peak_vu = off
 peak_vu_style = horizontal_inline
 show_scale_labels = True
+peakvu_soft_correct = True
 ### Display Spectrum / horizontal meters at the bottom of the screen between volume and time:
 show_meters_alt = False
 
@@ -62,9 +64,6 @@ show_meters_alt = False
 #font_text_input = 12
 #font_input_info = 10
 
-[spectrum]
-num_bars = 21
-peak_soft_correct = True
 
 [manual]
 ### Blacklist files or folders to avoid reading them via the randoms functions:
