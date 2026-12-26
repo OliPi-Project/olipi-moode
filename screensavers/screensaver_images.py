@@ -557,7 +557,6 @@ class SaverImages:
             else:
                 core.image.paste(self._current, (0, 0))
 
-        # No fallback cover: while loading or if no picture exists, stay black.
         if self._info_visible and self._current is not None:
             self._draw_info()
 
