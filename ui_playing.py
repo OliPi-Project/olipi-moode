@@ -237,12 +237,71 @@ screensaver_menu_options = [
     {"id": "blank", "label": core.t("mode_blank")},
     {"id": "clock", "label": core.t("mode_clock")},
     {"id": "covers", "label": core.t("mode_covers")},
+    {"id": "pictures", "label": core.t("mode_pictures")},
     {"id": "spectrum", "label": core.t("mode_spectrum")}
 ]
 if core.display_format != "MONO":
-    screensaver_menu_options.insert(6, {"id": "orbital", "label": core.t("mode_orbital")})
+    screensaver_menu_options.insert(7, {"id": "orbital", "label": core.t("mode_orbital")})
 sleep_timeout_options = [0, 15, 30, 60, 300, 600]
 sleep_timeout_labels = {0: "Off", 15: "15s", 30: "30s", 60: "1m", 300: "5m", 600: "10m"}
+
+PICTURES_INTERVAL_OPTIONS = [5, 10, 15, 20, 30, 45, 60]
+PICTURES_MAX_IMAGES = core.get_config("pictures_screensaver", "max_images", fallback=20, type=str)
+
+PICTURES_SOURCES = ("olipi_pictures", "my_pictures")
+PICTURES_THEMES = ("landscape", "animals", "ocean", "space", "user_theme")
+
+pictures_menu_active = False
+pictures_menu_selection = 0
+
+def _read_csv_config(key, default):
+    value = core.get_config("pictures_screensaver", key, fallback=default, type=str)
+    return tuple(item.strip() for item in value.split(",") if item.strip())
+
+pictures_interval = core.get_config("pictures_screensaver", "interval", fallback=20, type=int)
+
+if pictures_interval not in PICTURES_INTERVAL_OPTIONS:
+    pictures_interval = 20
+
+pictures_sources = set(_read_csv_config("sources", ""))
+pictures_themes = set(_read_csv_config("themes", ""))
+pictures_sources.intersection_update((*PICTURES_SOURCES, "wikimedia"))
+pictures_themes.intersection_update(PICTURES_THEMES)
+
+if pictures_themes:
+    pictures_sources.add("wikimedia")
+else:
+    pictures_sources.discard("wikimedia")
+
+pictures_user_theme = _read_csv_config("user_theme", "architecture, building, castle, bridge, art")
+pictures_user_theme_exclude = _read_csv_config("user_theme_exclude", "game, diagram, map")
+
+pictures_menu_options = [
+    {"id": "interval", "label": ""},
+    {"id": "source_olipi", "label": core.t("menu_olipi_pictures")},
+    {"id": "source_my", "label": core.t("menu_my_pictures")},
+    {"id": "theme_landscape", "label": core.t("menu_pictures_landscape")},
+    {"id": "theme_animals", "label": core.t("menu_pictures_animals")},
+    {"id": "theme_ocean", "label": core.t("menu_pictures_ocean")},
+    {"id": "theme_space", "label": core.t("menu_pictures_space")},
+    {"id": "theme_user", "label": core.t("menu_pictures_user_theme")},
+]
+
+def save_pictures_config():
+    sources = [source for source in PICTURES_SOURCES if source in pictures_sources]
+    if pictures_themes:
+        sources.append("wikimedia")
+    themes = [theme for theme in PICTURES_THEMES if theme in pictures_themes]
+    core.save_config("sources", ", ".join(sources), section="pictures_screensaver")
+    core.save_config("themes", ", ".join(themes), section="pictures_screensaver")
+    core.save_config("interval", pictures_interval, section="pictures_screensaver")
+
+def update_pictures_screensaver_mode():
+    global screensaver_mode
+    new_mode = "pictures" if pictures_sources else "blank"
+    if screensaver_mode != new_mode:
+        screensaver_mode = new_mode
+        core.save_config("screensaver_mode", screensaver_mode, section="settings")
 
 hardware_info_active = False
 hardware_info_selection = 0
@@ -640,15 +699,17 @@ def run_sleep_loop():
         from screensavers.screensaver_images import SaverImages
         saver = SaverImages(
             core,
-            theme=("landscape","animals","ocean","space","architecture","art"), # None
+            theme=tuple(pictures_themes),
             cache_dir=None,
-            interval=15,
-            max_images=20,
+            interval=pictures_interval,
+            max_images=PICTURES_MAX_IMAGES,
             fallback=None,
-            sources=("wikimedia",),
+            sources=tuple(pictures_sources),
             user_images_dir="~/my-pictures",
             info_duration=8,
             transition_duration=1.0,
+            user_theme=pictures_user_theme,
+            user_theme_exclude=pictures_user_theme_exclude,
         )
         active_picture_saver = saver
         pacer = core.FramePacer()
@@ -2880,6 +2941,8 @@ def render_screen():
             draw_confirm_box()
         elif hardware_info_active:
             draw_hardware_info()
+        elif pictures_menu_active:
+            draw_pictures_menu()
         elif screensaver_menu_active:
             draw_screensaver_menu()
         elif ui_menu_active:
@@ -3093,6 +3156,28 @@ def draw_screensaver_menu():
             break
     selected = {item["label"] for item in screensaver_menu_options if item["id"] == screensaver_mode}
     core.draw_custom_menu([item["label"] for item in screensaver_menu_options], screensaver_menu_selection, title=core.t("title_screensaver"), multi=selected)
+
+def draw_pictures_menu():
+    for item in pictures_menu_options:
+        if item["id"] == "interval":
+            item["label"] = (core.t("menu_pictures_interval") + f": {pictures_interval}s")
+    selected = set()
+    if "olipi_pictures" in pictures_sources:
+        selected.add(core.t("menu_olipi_pictures"))
+    if "my_pictures" in pictures_sources:
+        selected.add(core.t("menu_my_pictures"))
+    theme_labels = {
+        "landscape": core.t("menu_pictures_landscape"),
+        "animals": core.t("menu_pictures_animals"),
+        "ocean": core.t("menu_pictures_ocean"),
+        "space": core.t("menu_pictures_space"),
+    }
+    for theme, label in theme_labels.items():
+        if theme in pictures_themes:
+            selected.add(label)
+    if "user_theme" in pictures_themes:
+        selected.add(core.t("menu_pictures_user_theme"))
+    core.draw_custom_menu([item["label"] for item in pictures_menu_options], pictures_menu_selection, title=core.t("title_pictures"), multi=selected,)
 
 def draw_confirm_box():
     core.draw_custom_menu([item["label"] for item in confirm_box_options], confirm_box_selection, title=confirm_box_title)
@@ -4798,7 +4883,7 @@ def nav_left_long():
             "menu_active", "confirm_box_active", "help_active",
             "songlog_active", "songlog_action_active",
             "tool_menu_active", "language_menu_active", "hardware_info_active", "config_menu_active",
-            "screensaver_menu_active", "ui_menu_active","theme_menu_active",
+            "screensaver_menu_active", "pictures_menu_active", "ui_menu_active", "theme_menu_active",
             "power_menu_active", "renderers_menu_active", "bluetooth_menu_active",
             "bluetooth_scan_menu_active", "bluetooth_paired_menu_active",
             "bluetooth_audioout_menu_active", "bluetooth_device_actions_menu_active", "playback_modes_menu_active",
@@ -4913,6 +4998,7 @@ def finish_press(key):
     global tool_menu_selection, tool_menu_active, config_menu_active, config_menu_selection
     global theme_menu_active, theme_menu_selection, ui_menu_active, ui_menu_selection
     global screensaver_mode, screensaver_menu_active, screensaver_menu_selection, sleep_timeout_options
+    global pictures_menu_active, pictures_menu_selection, pictures_interval
     global help_active, help_selection, hardware_info_active, hardware_info_selection, language_menu_active, language_menu_selection
     global confirm_box_active, confirm_box_selection, confirm_box_callback, renderers_menu_active, renderers_menu_selection
     global bluetooth_menu_active, bluetooth_menu_selection, bluetooth_scan_menu_active, bluetooth_scan_menu_selection
@@ -5656,11 +5742,64 @@ def finish_press(key):
                 core.save_config("screen_timeout", core.SCREEN_TIMEOUT, section="settings")
             elif option_id == "select":
                 pass
+            elif option_id == "pictures":
+                screensaver_menu_active = False
+                pictures_menu_active = True
+                pictures_menu_selection = 0
             else:
                 new_mode = screensaver_menu_options[screensaver_menu_selection]["id"]
                 if new_mode != screensaver_mode:
                     screensaver_mode = new_mode
                     core.save_config("screensaver_mode", screensaver_mode, section="settings")
+            core.reset_scroll("menu_item", "menu_title")
+        return
+
+    if pictures_menu_active:
+        if key == "KEY_UP" and pictures_menu_selection > 0:
+            pictures_menu_selection -= 1
+            core.reset_scroll("menu_item")
+        elif key == "KEY_DOWN" and pictures_menu_selection < len(pictures_menu_options) - 1:
+            pictures_menu_selection += 1
+            core.reset_scroll("menu_item")
+        elif key == "KEY_LEFT":
+            pictures_menu_active = False
+            screensaver_menu_active = True
+            core.reset_scroll("menu_item", "menu_title")
+        elif key == "KEY_OK":
+            option_id = pictures_menu_options[pictures_menu_selection]["id"]
+            if option_id == "interval":
+                idx = PICTURES_INTERVAL_OPTIONS.index(pictures_interval)
+                idx = (idx + 1) % len(PICTURES_INTERVAL_OPTIONS)
+                pictures_interval = PICTURES_INTERVAL_OPTIONS[idx]
+                core.save_config("interval", pictures_interval,section="pictures_screensaver")
+            elif option_id == "source_olipi":
+                if "olipi_pictures" in pictures_sources:
+                    pictures_sources.discard("olipi_pictures")
+                else:
+                    pictures_sources.add("olipi_pictures")
+                save_pictures_config()
+                update_pictures_screensaver_mode()
+            elif option_id == "source_my":
+                if "my_pictures" in pictures_sources:
+                    pictures_sources.discard("my_pictures")
+                else:
+                    pictures_sources.add("my_pictures")
+                save_pictures_config()
+                update_pictures_screensaver_mode()
+            elif option_id.startswith("theme_"):
+                theme = option_id.removeprefix("theme_")
+                if theme == "user":
+                    theme = "user_theme"
+                if theme in pictures_themes:
+                    pictures_themes.discard(theme)
+                else:
+                    pictures_themes.add(theme)
+                if pictures_themes:
+                    pictures_sources.add("wikimedia")
+                else:
+                    pictures_sources.discard("wikimedia")
+                save_pictures_config()
+                update_pictures_screensaver_mode()
             core.reset_scroll("menu_item", "menu_title")
         return
 

@@ -3,7 +3,7 @@
 language = en
 debug = False
 screen_timeout = 0
-screensaver_mode = clock
+screensaver_mode = blank
 random_track_count = 20
 random_radio_count = 1
 random_recent_album_custom_days = 30
@@ -63,6 +63,23 @@ show_meters_alt = False
 #font_message = 11
 #font_text_input = 12
 #font_input_info = 10
+
+
+[pictures_screensaver]
+### Time between pictures, in seconds
+interval = 20
+### Maximum number of cached images per theme (1~30)
+max_images = 20
+### Picture sources: olipi_pictures, my_pictures, wikimedia
+sources =
+### Built-in Wikimedia themes: landscape, animals, ocean, space, user_theme
+themes =
+### Custom Wikimedia search keywords (used by the "User theme" option)
+user_theme = architecture, building, castle, bridge, art
+### Terms to exclude from custom Wikimedia results
+user_theme_exclude = game, diagram, map
+### Local user pictures directory
+user_images_dir = ~/my-pictures
 
 
 [manual]
