@@ -2,8 +2,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright 2026 OliPi Project
 
-# wikimedia.py
-
 """Wikimedia provider returning file paths, not decoded PIL images."""
 
 import hashlib
@@ -30,10 +28,7 @@ THEMES = {
     "animals": ("wildlife animal",),
     "ocean": ("ocean", "underwater", "sea"),
     "space": ("nebula", "galaxies", "stars", "supernova", "milky-way"),
-    "architecture": (
-        "architecture", "building", "castle", "bridge", "monument"
-    ),
-    "art": ("art",),
+    "user_theme": (),
 }
 
 THEME_EXCLUDES = {
@@ -45,7 +40,7 @@ THEME_EXCLUDES = {
 # Wikimedia cache policy.
 IMAGE_HISTORY_TTL = 30 * 86400
 SEARCH_INTERVAL = 24 * 3600
-SEARCH_RETRY_INTERVAL = 3600
+SEARCH_RETRY_INTERVAL = 1800
 
 
 def _clean_html(value):
@@ -122,11 +117,20 @@ class WikimediaProvider:
     def __init__(
         self, theme="landscape", width=320, max_images=20,
         cache_dir=None, stop_event=None, cache_ttl=IMAGE_HISTORY_TTL,
+        custom_keywords=None, custom_excludes=None,
     ):
         self.theme = theme if theme in THEMES else "landscape"
         self.width = max(1, int(width))
         self.max_images = max(1, min(30, int(max_images)))
         self.stop_event = stop_event
+
+        if self.theme == "user_theme":
+            self.keywords = tuple(custom_keywords or ())
+            self.excludes = tuple(custom_excludes or ())
+        else:
+            self.keywords = THEMES[self.theme]
+            self.excludes = THEME_EXCLUDES.get(self.theme, ())
+
         base = Path(cache_dir).expanduser() if cache_dir else (
             Path.home() / ".cache" / "olipi" / "screensaver" / "pictures"
         )
@@ -135,6 +139,7 @@ class WikimediaProvider:
         self.cache_ttl = max(3600, float(cache_ttl))
         self.search_interval = SEARCH_INTERVAL
         self.search_retry_interval = SEARCH_RETRY_INTERVAL
+        self.search_failed = False
 
     def _stopped(self):
         return self.stop_event is not None and self.stop_event.is_set()
@@ -189,17 +194,19 @@ class WikimediaProvider:
             temp_path.unlink(missing_ok=True)
 
 
+
     def _search_is_due(self, cache_count):
-        """Check whether this theme needs a Wikimedia search."""
+        """Determine whether a Wikimedia search is due."""
+
         data = self._load_last_search()
 
         if not data:
-            return True
+            return "due"
 
         timestamp = data.get("timestamp")
 
         if not timestamp:
-            return True
+            return "due"
 
         try:
             searched_at = datetime.fromisoformat(
@@ -213,16 +220,42 @@ class WikimediaProvider:
                 datetime.now(timezone.utc) - searched_at
             ).total_seconds()
 
-            # Failed searches and incomplete caches are retried sooner.
-            if not data.get("success", True) or cache_count < self.max_images:
+            # A future timestamp is invalid.
+            if age < 0:
+                return "due"
+
+            success = data.get("success", True)
+
+            # Failed searches or incomplete caches use the shorter retry interval.
+            if not success or cache_count < self.max_images:
                 interval = self.search_retry_interval
+                state = "retry_pending"
             else:
                 interval = self.search_interval
+                state = "up_to_date"
 
-            return age >= interval
+            remaining = max(0, interval - age)
+
+            print(
+                f"[PICTURES] Last search: {age:.0f}s ago | "
+                f"Cache: {cache_count}/{self.max_images} | "
+                f"Success: {success}"
+            )
+
+            if age >= interval:
+                return "due"
+
+            if state == "retry_pending":
+                print(
+                    f"[PICTURES] Retry pending: "
+                    f"{remaining / 60:.0f} min remaining"
+                )
+
+            return state
 
         except (ValueError, TypeError):
-            return True
+            return "due"
+
 
     def _load_history(self):
         """Load download history indexed by Wikimedia file title."""
@@ -339,8 +372,11 @@ class WikimediaProvider:
             "|P6731=Q63348049"
         )
 
-        keywords = THEMES[self.theme]
-        excludes = THEME_EXCLUDES.get(self.theme, ())
+        keywords = self.keywords
+        excludes = self.excludes
+
+        if not keywords:
+            return []
 
         queries = []
 
@@ -402,6 +438,7 @@ class WikimediaProvider:
         pages = self._search()
 
         if pages is None:
+            self.search_failed = True
             if not self._stopped():
                 self._save_last_search(success=False)
             return
@@ -582,8 +619,19 @@ class WikimediaProvider:
 
         print(f"[PICTURES] Cache ({self.theme}): {len(cached)}/{self.max_images} image(s)")
 
-        if not self._search_is_due(len(cached)):
-            print(f"[PICTURES] Search skipped: {self.theme} is up to date")
+        search_state = self._search_is_due(len(cached))
+
+        if search_state != "due":
+            if search_state == "retry_pending":
+                print(
+                    f"[PICTURES] Search skipped: {self.theme} "
+                    f"(retry pending)"
+                )
+            else:
+                print(
+                    f"[PICTURES] Search skipped: {self.theme} "
+                    f"(cache up to date: {len(cached)}/{self.max_images})"
+                )
             return
 
         yield from self._download_images(

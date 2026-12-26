@@ -117,6 +117,7 @@ class SaverImages:
         max_images=20, fallback=None, sources=None,
         user_images_dir="~/my-pictures", info_duration=8,
         transition_duration=1.0,
+        user_theme=None, user_theme_exclude=None,
     ):
         self.core = core
         if isinstance(theme, str):
@@ -124,6 +125,8 @@ class SaverImages:
         else:
             themes = tuple(theme)
         self.themes = tuple(dict.fromkeys(t for t in themes if t in THEMES))
+        self.user_theme = tuple(user_theme or ())
+        self.user_theme_exclude = tuple(user_theme_exclude or ())
         if not self.themes:
             self.themes = ("landscape",)
         self.interval = max(5.0, float(interval))
@@ -168,6 +171,10 @@ class SaverImages:
         self._initial_draw_pending = True
         self._load_finished = threading.Event()
         self._load_checked = False
+
+        self._status_message = None
+        self._status_until = 0.0
+        self._status_visible = False
 
         self._thread.start()
 
@@ -223,6 +230,8 @@ class SaverImages:
                             max_images=self.max_images,
                             cache_dir=self._cache_dir,
                             stop_event=self._stop,
+                            custom_keywords=self.user_theme if theme == "user_theme" else None,
+                            custom_excludes=self.user_theme_exclude if theme == "user_theme" else None,
                         )
 
                         theme_count = 0
@@ -234,6 +243,10 @@ class SaverImages:
                             published += 1
                             online_count += 1
                             theme_count += 1
+
+                        if provider.search_failed:
+                            self._status_message = self.core.t("info_pictures_wikimedia_failed")
+                            self._status_until = time.monotonic() + 8.0
 
                         if self.core.DEBUG:
                             print(
@@ -471,6 +484,15 @@ class SaverImages:
             self._info_dirty = False
             redraw = True
 
+        status_visible = (
+            self._status_message is not None
+            and now < self._status_until
+        )
+
+        if status_visible != self._status_visible:
+            self._status_visible = status_visible
+            redraw = True
+
         return redraw
 
     def show_info(self, duration=None):
@@ -559,6 +581,38 @@ class SaverImages:
 
         if self._info_visible and self._current is not None:
             self._draw_info()
+
+        if self._status_visible and self._status_message:
+            draw = ImageDraw.Draw(core.image)
+            font = self._info_font
+
+            text = self._status_message
+            bbox = draw.textbbox((0, 0), text, font=font)
+
+            text_width = bbox[2] - bbox[0]
+            text_height = bbox[3] - bbox[1]
+
+            x = (core.width - text_width) // 2
+            y = (core.height - text_height) // 2
+
+            margin = 8
+
+            draw.rectangle(
+                (
+                    x - margin,
+                    y - margin,
+                    x + text_width + margin,
+                    y + text_height + margin,
+                ),
+                fill=(0, 0, 0),
+            )
+
+            draw.text(
+                (x - bbox[0], y - bbox[1]),
+                text,
+                font=font,
+                fill=(235, 235, 235),
+            )
 
     def close(self):
         self._stop.set()
