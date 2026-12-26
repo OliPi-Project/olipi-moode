@@ -86,6 +86,10 @@ info_no_internet: "Pas d'accès Internet"
 info_internet_ok: "Connecté à internet"
 info_action_blocked: "Vous ne pouvez pas effectuer cette action"
 
+info_unknown_source : "Source inconnue"
+info_unknown_author : "Auteur inconnu"
+info_license_not_specified : "Licence non spécifiée"
+
 show_renderer_active: "Lecteur externe actif"
 show_renderer_hint: "Deconnectez votre appareil pour reprendre le controle"
 show_bt_input: "Appareil Bluetooth connecté"
