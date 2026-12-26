@@ -66,13 +66,13 @@ if core.height < 64:
     font_vol_clock = core.get_font("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", core.get_config("fonts", "font_vol_clock", fallback=7, type=int))
     font_stop_clock = core.get_font("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", core.get_config("fonts", "font_stop_clock", fallback=20, type=int))
     font_extra_info = core.get_font("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", core.get_config("fonts", "font_extra_info", fallback=6, type=int))
-    font_meters_label = core.get_font("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", core.get_config("nowplaying", "font_meters_label", fallback=6, type=int))
+    font_meters_label = core.get_font("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", core.get_config("fonts", "font_meters_label", fallback=6, type=int))
 else:
     font_artist = core.get_font("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", core.get_config("fonts", "font_artist", fallback=14, type=int))
     font_vol_clock = core.get_font("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", core.get_config("fonts", "font_vol_clock", fallback=10, type=int))
-    font_stop_clock = core.get_font("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", core.get_config("nowplaying", "font_stop_clock", fallback=24, type=int))
+    font_stop_clock = core.get_font("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", core.get_config("fonts", "font_stop_clock", fallback=24, type=int))
     font_extra_info = core.get_font("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", core.get_config("fonts", "font_extra_info", fallback=9, type=int))
-    font_meters_label = core.get_font("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", core.get_config("nowplaying", "font_meters_label", fallback=6, type=int))
+    font_meters_label = core.get_font("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", core.get_config("fonts", "font_meters_label", fallback=6, type=int))
 
 core.load_translations(Path(__file__).stem)
 
@@ -88,6 +88,7 @@ idle_timer = time.time()
 last_wake_time = 0
 screen_on = True
 is_sleeping = False
+active_picture_saver = None
 blocking_render = False
 previous_blocking_render = False
 
@@ -596,17 +597,12 @@ def show_screensaver_cover():
     if cover and cover is not last_displayed_cover:
         core.draw.rectangle((0, 0, core.width, core.height), fill=core.COLOR_BG)
         img = cover.copy()
-
         margin = int(min(core.width, core.height) * 0.05)
         if core.height <= 64:
             margin = 0
-        img.thumbnail(
-            (core.width - margin * 2, core.height - margin * 2),
-            core.Image.LANCZOS
-        )
+        img.thumbnail((core.width - margin * 2, core.height - margin * 2), core.Image.LANCZOS)
         x = (core.width - img.width) // 2
         y = (core.height - img.height) // 2
-
         core.image.paste(img, (x, y))
         core.refresh()
         last_displayed_cover = cover
@@ -617,7 +613,7 @@ def show_screensaver_cover():
         core.clear_display()
 
 def run_sleep_loop():
-    global is_sleeping, screen_on, last_displayed_cover
+    global is_sleeping, screen_on, last_displayed_cover, active_picture_saver
     if is_sleeping:
         return
     is_sleeping = True
@@ -639,6 +635,45 @@ def run_sleep_loop():
             if state == "play":
                 show_screensaver_cover()
             time.sleep(0.3)
+
+    elif screensaver_mode == "pictures":
+        from screensavers.screensaver_images import SaverImages
+        saver = SaverImages(
+            core,
+            theme=("landscape","animals","ocean","space","architecture","art"), # None
+            cache_dir=None,
+            interval=15,
+            max_images=20,
+            fallback=None,
+            sources=("wikimedia",),
+            user_images_dir="~/my-pictures",
+            info_duration=8,
+            transition_duration=1.0,
+        )
+        active_picture_saver = saver
+        pacer = core.FramePacer()
+        try:
+            while is_sleeping:
+                if saver.update():
+                    saver.draw()
+                    core.refresh()
+                pacer.wait()
+        finally:
+            active_picture_saver = None
+            saver.close()
+
+    elif screensaver_mode == "videos":
+        from screensavers.screensaver_video import SaverVideo
+        saver = SaverVideo(core, query="earth from space", fps=core.TARGET_FPS)
+        pacer = core.FramePacer()
+        try:
+            while is_sleeping:
+                saver.update()
+                saver.draw()
+                core.refresh()
+                pacer.wait()
+        finally:
+            saver.close()
 
     elif screensaver_mode == "orbital":
         from screensavers.screensaver_orbital import SaverOrbital
@@ -4916,7 +4951,15 @@ def finish_press(key):
             return
 
     if is_sleeping:
-        if key in ("KEY_CHANNELUP", "KEY_CHANNELDOWN"):
+        if key == "KEY_INFO" and screensaver_mode == "pictures":
+            if active_picture_saver is not None:
+                active_picture_saver.show_info()
+            return
+        elif key == "KEY_INFO" and final_code >= 4:
+            if core.DEBUG:
+                print(f"key '{key}' used in sleep mode")
+            pass
+        elif key in ("KEY_CHANNELUP", "KEY_CHANNELDOWN"):
             screen_on = True
             core.poweron_safe()
             core.reset_scroll("menu_title", "menu_item", "nowplaying_artist", "nowplaying_title")
@@ -4933,10 +4976,6 @@ def finish_press(key):
                 if core.DEBUG:
                     print(f"Direction key '{key}' ignored in sleep mode (not now_playing_mode)")
                 return
-        elif key == "KEY_INFO" and final_code >= 4:
-            if core.DEBUG:
-                print(f"key '{key}' used in sleep mode")
-            pass
         elif key in USED_KEYS and global_state.get("state", "unknown") != "stop":
             if core.DEBUG:
                 print(f"Media key '{key}' ignored in sleep mode (no wake)")
